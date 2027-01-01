@@ -78,7 +78,6 @@ async function mockPluginsWorkspace(page: Page) {
       name: 'Sentry Issues',
       url: 'https://mcp.sentry.io/sse',
       transport: 'sse' as const,
-      environmentId: null as string | null,
       connectionMode: 'shared' as 'shared' | 'member',
       authKind: 'oauth' as const,
       enabled: true,
@@ -101,7 +100,6 @@ async function mockPluginsWorkspace(page: Page) {
       name: 'Linear Team MCP',
       url: 'https://mcp.linear.app/mcp',
       transport: 'http' as const,
-      environmentId: null as string | null,
       connectionMode: 'member' as const,
       authKind: 'oauth' as const,
       enabled: true,
@@ -124,7 +122,6 @@ async function mockPluginsWorkspace(page: Page) {
       name: 'Internal Docs MCP',
       url: 'https://docs.internal.example/mcp',
       transport: 'http' as const,
-      environmentId: null as string | null,
       connectionMode: 'shared' as const,
       authKind: 'header' as const,
       enabled: true,
@@ -147,7 +144,6 @@ async function mockPluginsWorkspace(page: Page) {
       name: 'Pending OAuth MCP',
       url: 'https://oauth.pending.example/mcp',
       transport: 'http' as const,
-      environmentId: null as string | null,
       connectionMode: 'shared' as const,
       authKind: 'none' as const,
       enabled: true,
@@ -360,12 +356,6 @@ async function mockPluginsWorkspace(page: Page) {
         return ok({ server: created }, 201)
       }
     }
-    if (path.endsWith('/integrations/mcp/search') && method === 'GET') {
-      return ok({
-        servers: personalMcp.map((s) => ({ ...s, environmentIds: [env.id] })),
-        count: personalMcp.length,
-      })
-    }
     const mcpToolMatch = /\/integrations\/mcp\/([^/]+)\/tools\/([^/]+)$/.exec(path)
     if (mcpToolMatch && method === 'PATCH') {
       const body = req.postDataJSON() as { enabled: boolean }
@@ -382,7 +372,6 @@ async function mockPluginsWorkspace(page: Page) {
         failureReason: null,
         authorizationUrl: null,
         tools: list,
-        environmentIds: [env.id],
         deviceCheck: personalDeviceChecks.get(id) ?? null,
       })
     }
@@ -405,7 +394,6 @@ async function mockPluginsWorkspace(page: Page) {
         failureReason: null,
         authorizationUrl: null,
         tools: personalTools.get(id) ?? [],
-        environmentIds: [env.id],
         deviceCheck: personalDeviceChecks.get(id) ?? null,
       })
     }
@@ -419,7 +407,6 @@ async function mockPluginsWorkspace(page: Page) {
         failureReason: null,
         authorizationUrl: null,
         tools: personalTools.get(id) ?? [],
-        environmentIds: [env.id],
         deviceCheck: personalDeviceChecks.get(id) ?? null,
       })
     }
@@ -714,6 +701,32 @@ test('Composio App Store, Telegram card, and credential connection modal work en
   await expect(dialog.getByText('Prod Stripe')).toBeVisible()
 })
 
+test('Skills catalog only searches on the Skills tab with an empty or complete query', async ({ page }) => {
+  await mockPluginsWorkspace(page)
+  const searches: (string | null)[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/skills/search')) searches.push(url.searchParams.get('q'))
+  })
+  await page.goto('/settings?section=skills-mcp')
+  const skills = page.getByRole('tab', { name: 'Skills 1' })
+  await expect(skills).toBeVisible()
+  await page.getByRole('tab', { name: 'MCP Registry' }).click()
+  await expect(page.getByText('modelcontextprotocol/github')).toBeVisible()
+  expect(searches).toEqual([])
+
+  await skills.click()
+  await expect(page.getByText('React Perf Review')).toBeVisible()
+  expect(searches).toEqual([''])
+  const search = page.getByLabel('Search skills catalog')
+  await search.fill(' R ')
+  await expect(page.getByText('React Perf Review')).toHaveCount(0)
+  await expect(page.getByText('Loading skills catalog')).toHaveCount(0)
+  await search.fill(' Re ')
+  await expect(page.getByText('React Perf Review')).toBeVisible()
+  expect(searches).toEqual(['', 'Re'])
+})
+
 test('MCP 3 ownership groups, STDIO/Remote auth merge + Detail Drawer + Device check + MCP Registry install work', async ({
   page,
 }) => {
@@ -732,6 +745,7 @@ test('MCP 3 ownership groups, STDIO/Remote auth merge + Detail Drawer + Device c
   await internalCard.getByRole('button', { name: 'Details' }).click()
   const wsDrawer = page.getByRole('dialog')
   await expect(wsDrawer.getByText('read_doc')).toBeVisible()
+  await expect(wsDrawer.getByLabel('Environment', { exact: true })).toHaveCount(0)
   await expect(wsDrawer.getByRole('button', { name: 'Connect OAuth' })).toHaveCount(0)
   await expect(wsDrawer.getByRole('button', { name: 'Disconnect OAuth' })).toHaveCount(0)
   await wsDrawer.getByRole('button', { name: 'Close' }).click()
@@ -750,6 +764,34 @@ test('MCP 3 ownership groups, STDIO/Remote auth merge + Detail Drawer + Device c
   const sentryDrawer = page.getByRole('dialog')
   await expect(sentryDrawer.getByRole('button', { name: 'Disconnect OAuth' })).toBeVisible()
   await sentryDrawer.getByRole('button', { name: 'Close' }).click()
+
+  // Unsubmitted files stay private when changing scope, and local commands never go to the team.
+  await page.getByRole('button', { name: 'Add MCP' }).click()
+  const importer = page.getByRole('dialog')
+  await importer.getByText('Import JSON', { exact: true }).click()
+  const file = {
+    name: '.mcp.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({ mcpServers: { local: { command: 'node', env: { CONFIG: 'local-value' } } } }),
+    ),
+  }
+  await importer.getByLabel('.mcp.json').setInputFiles(file)
+  await expect(importer.getByRole('status')).toHaveText('local')
+  await expect(importer.getByText('local-value')).toHaveCount(0)
+  await importer.getByLabel('Scope').click()
+  await page.getByRole('option', { name: 'Workspace', exact: true }).click()
+  await expect(importer.getByLabel('Paste mcpServers JSON')).toHaveValue('')
+  await expect(importer.getByRole('button', { name: 'Import', exact: true })).toBeDisabled()
+  await importer.getByLabel('.mcp.json').setInputFiles(file)
+  await expect(importer.getByText('STDIO requires personal scope')).toBeVisible()
+  await expect(importer.getByRole('button', { name: 'Import', exact: true })).toBeDisabled()
+  await importer.getByRole('button', { name: 'Remove file' }).click()
+  await importer
+    .getByLabel('Paste mcpServers JSON')
+    .fill('{"mcpServers":{"docs":{"url":"https://example.com/mcp"}}}')
+  await expect(importer.getByRole('button', { name: 'Import', exact: true })).toBeEnabled()
+  await importer.getByRole('button', { name: 'Cancel' }).click()
 
   // Remote MCP: duplicate auth header blocked, distinct custom header + auth merged without drop
   await page.getByRole('button', { name: 'Add MCP' }).click()
@@ -786,6 +828,7 @@ test('MCP 3 ownership groups, STDIO/Remote auth merge + Detail Drawer + Device c
   await fsCard.getByRole('button', { name: 'Details' }).click()
   const drawer = page.getByRole('dialog')
   await expect(drawer.getByText('read_local')).toBeVisible()
+  await expect(drawer.getByText('Environment bindings')).toHaveCount(0)
   await drawer.getByRole('button', { name: 'Check now' }).click()
   await expect(drawer.getByText('Device check pending')).toBeVisible()
   await drawer.getByRole('switch', { name: 'read_local' }).click()

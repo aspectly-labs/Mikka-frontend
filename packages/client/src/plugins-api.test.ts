@@ -76,7 +76,6 @@ describe('pluginsApi', () => {
       failureReason: null,
       authorizationUrl: null,
       tools: [{ name: 'read_file', enabled: true, description: 'Reads file', available: true }],
-      environmentIds: [],
       deviceCheck: null,
     }
     const wsDetail = {
@@ -86,7 +85,6 @@ describe('pluginsApi', () => {
       name: 'Sentry',
       url: 'https://mcp.sentry.io/sse',
       transport: 'sse',
-      environmentId: null,
       connectionMode: 'shared',
       authKind: 'oauth',
       enabled: true,

@@ -166,6 +166,7 @@ export type BotEditorProps = {
   detail: BotDetail
   environments: Environment[]
   workers?: FactoryWorker[]
+  onClose: () => void
   onSaved: () => void
 }
 
@@ -177,6 +178,7 @@ export function BotEditor({
   detail,
   environments,
   workers,
+  onClose,
   onSaved,
 }: BotEditorProps) {
   const { t } = useTranslation('settings')
@@ -229,17 +231,13 @@ export function BotEditor({
       onSubmit={(event) => {
         event.preventDefault()
         if (!draft.name.trim() || blocked) return
-        save.mutate(
-          { ...buildBotUpdatePatch(draft, detail, workspaceKind), ...defaults.patch },
-          {
-            onSuccess: onSaved,
-          },
-        )
+        const patch = { ...buildBotUpdatePatch(draft, detail, workspaceKind), ...defaults.patch }
+        save.mutate(patch, { onSuccess: onSaved })
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
         <h3 className="font-semibold">{t('Configure Bot · {{name}}', { name: detail.name })}</h3>
-        <Button onClick={onSaved}>{t('Collapse')}</Button>
+        <Button onClick={onClose}>{t('Collapse')}</Button>
       </div>
       <div inert={pending} className="flex flex-col gap-4">
         {renderBotIdentityFields(t, draft, update)}
@@ -261,7 +259,7 @@ export function BotEditor({
               <Button
                 variant="outline"
                 disabled={pending}
-                onClick={() => archive.mutate(undefined, { onSuccess: onSaved })}
+                onClick={() => archive.mutate(undefined, { onSuccess: onClose })}
               >
                 <Archive />
                 {t('Archive Bot')}
@@ -284,7 +282,7 @@ export function BotEditor({
           remove.error,
           remove.isPending,
           () => setConfirmDelete(false),
-          () => remove.mutate(undefined, { onSuccess: onSaved }),
+          () => remove.mutate(undefined, { onSuccess: onClose }),
         )}
     </form>
   )

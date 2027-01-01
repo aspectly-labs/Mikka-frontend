@@ -49,7 +49,7 @@ const CODE_SPLITTING_GROUPS = [
   // ADR 0007: Plugins, App Store, MCP management, Developer API, and BYOK Model Keys load lazily.
   {
     name: 'SettingsPlugins',
-    test: /packages\/(?:client\/src\/(?:plugins|plugins-shared|plugins-api|developer-api|model-keys-api)\.ts|patterns\/src\/(?:ComposerConnectorsPill\.tsx|settings\/(?:pluginsClient\.ts|(?:ComposioStoreSection|ComposioAppModal|ComposioAppSections|TelegramCard|McpAddModal|McpServerDrawer|McpWorkspaceDrawer|McpServersSection|McpRegistrySection|SkillsManualModal|SkillsMcpPanel|SkillsMcpSections|DeveloperApiPanel|AccessTokensPanel|ServiceIdentitiesTab|ApiReferenceTab|ModelApiKeysSection|ModelApiKeyModal)\.tsx)))$/,
+    test: /packages\/(?:client\/src\/(?:plugins|plugins-shared|plugins-api|developer-api|model-keys-api)\.ts|patterns\/src\/(?:ComposerConnectorsPill\.tsx|settings\/(?:pluginsClient\.ts|(?:ComposioStoreSection|ComposioAppModal|ComposioAppSections|TelegramCard|McpAddModal|McpJsonImport|McpServerDrawer|McpWorkspaceDrawer|McpServersSection|McpRegistrySection|SkillsManualModal|SkillsMcpPanel|SkillsMcpSections|DeveloperApiPanel|AccessTokensPanel|ServiceIdentitiesTab|ApiReferenceTab|ModelApiKeysSection|ModelApiKeyModal)\.tsx)))$/,
     includeDependenciesRecursively: false,
     priority: 15,
   },

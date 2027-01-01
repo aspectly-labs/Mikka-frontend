@@ -4584,10 +4584,10 @@ test('Wave 2: Workspace Members & Roles enforces team scope, invites, alreadyMem
   await accessible(page)
 })
 
-test('Wave 2: Skills & MCP supports flat workspace MCP toggle, hydrated env binding preservation, confirmed MCP delete, and 390px mobile responsiveness', async ({
+test('Wave 2: Skills & MCP supports flat workspace MCP toggle, account-wide servers, separate Bot instructions, confirmed MCP delete, and 390px mobile responsiveness', async ({
   page,
 }) => {
-  const { wave2 } = await mockWorkspace(page, true, undefined, { startInTeam: true, withExtraBot: true })
+  await mockWorkspace(page, true, undefined, { startInTeam: true, withExtraBot: true })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=settings')
   const groups = page.getByRole('complementary', { name: '设置分组' })
@@ -4596,11 +4596,12 @@ test('Wave 2: Skills & MCP supports flat workspace MCP toggle, hydrated env bind
 
   // Flat workspace MCP toggle succeeds cleanly without ZodError
   await expect(page.getByText('Sentry Issues · 工作区')).toBeVisible()
-  const wsMcpRow = page
-    .locator('div', { hasText: 'Sentry Issues · 工作区' })
-    .filter({ has: page.getByRole('button', { name: '已启用' }) })
-    .last()
-  await wsMcpRow.getByRole('button', { name: '已启用' }).click()
+  for (const name of ['Sentry Issues · 工作区', 'Context7 Docs']) {
+    const row = page.locator('[data-slot="mcp-card"]', { hasText: name })
+    await row.getByRole('button', { name: '已启用' }).click()
+    await row.getByRole('button', { name: '已停用' }).click()
+    await expect(row.getByRole('button', { name: '已启用' })).toBeVisible()
+  }
   await expect(page.getByText('服务版本不匹配')).toHaveCount(0)
 
   // Add personal MCP via Modal + confirmed deletion
@@ -4624,20 +4625,18 @@ test('Wave 2: Skills & MCP supports flat workspace MCP toggle, hydrated env bind
   await button(page, '安装').click()
   await expect(page.getByText('已安装技能 · 2')).toBeVisible()
 
-  // Hydrated per-Bot MCP binding sends ONLY current-workspace env IDs (never foreignWsEnvId) and preserves both otherEnvId and foreignWsEnvId
-  await page.getByRole('tab', { name: 'Bot 绑定' }).click()
-  await page.getByRole('button', { name: /Context7 Docs · 未分配/ }).click()
-  await expect(page.getByRole('button', { name: /Context7 Docs · 已分配/ })).toBeVisible()
-  expect(wave2.getLastMcpPatchEnvIds()).toEqual(
-    expect.arrayContaining([wave2.otherEnvId, '00000000-0000-4000-8000-000000000090']),
-  )
-  expect(wave2.getLastMcpPatchEnvIds()).not.toContain(wave2.foreignWsEnvId)
-  expect(wave2.getMcpEnvBindings(wave2.mcpId)).toEqual(
-    expect.arrayContaining([wave2.foreignWsEnvId, wave2.otherEnvId, '00000000-0000-4000-8000-000000000090']),
-  )
-
+  await expect(page.getByRole('tab', { name: 'Bot 绑定' })).toHaveCount(0)
+  await groups.getByRole('button', { name: 'Bot 管理', exact: true }).click()
+  await page.getByRole('button', { name: '配置 Coordinator', exact: true }).click()
+  await expect(page.getByLabel('Bot 专属指令')).toHaveValue('优先汇总 PR 与关键阻塞项')
   await page.getByLabel('Bot 专属指令').fill('先运行单测并输出变更风险')
+  await page.getByLabel('Bot 名称').fill('主控 Bot')
+  await button(page, '保存配置').click()
+  await expect(page.getByRole('heading', { name: '配置 Bot · 主控 Bot' })).toBeVisible()
+  await expect(button(page, '保存配置')).toBeEnabled()
+  await expect(page.getByLabel('Bot 专属指令')).toHaveValue('先运行单测并输出变更风险')
   await button(page, '保存指令').click()
+  await expect(button(page, '保存指令')).toBeDisabled()
   await accessible(page)
 
   // Responsive 390x844 mobile viewport check across all new Wave 2 panels (zero horizontal overflow & zero a11y violations)
