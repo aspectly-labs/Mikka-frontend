@@ -11137,6 +11137,7 @@ test.describe('Paired device Eve', () => {
       )
       Object.assign(turns[0], { modelLabel: 'early-model', response: 'Early reply. '.repeat(700).trim() })
       Object.assign(turns[101], { modelLabel: 'current-model' })
+      let unavailable = false
       const readReceipts: { id: string; through: string; revision: number; unread: boolean }[] = []
       const pending = deferred()
       const refreshing = deferred()
@@ -11161,6 +11162,7 @@ test.describe('Paired device Eve', () => {
         }
         if (action === 'agents.getOlderIssueThread') {
           expect(args).toEqual([null, id, { turnId: turns.at(-100)!.id }])
+          if (unavailable) return route.fulfill({ status: 503 })
           pending.resolve()
           await release.promise
           return route.fulfill(ok({ threadId: id, turns: turns.slice(0, -100), before: null }))
@@ -11205,13 +11207,39 @@ test.describe('Paired device Eve', () => {
       ui.assertDeviceOnly()
       if (pageFirst) {
         const reads: Request[] = []
-        page.on('request', (request) => {
-          if (request.url().endsWith('/api/conversations/read-state')) reads.push(request)
+        await page.route('**/api/conversations/read-state', (route) => {
+          reads.push(route.request())
+          return route.abort()
         })
         readReceipts.push({ id: directoryId, through: new Date().toISOString(), revision: 1, unread: true })
         await reloadEarlierPage(page, messages, messages.getByText(/^Early reply/).first())
         await expect(button(page, 'Scroll to bottom')).toBeVisible()
         expect(reads).toHaveLength(0)
+
+        unavailable = true
+        await page.reload()
+        const error = messages.getByRole('alert')
+        await expect(error).toBeInViewport()
+        await page.reload()
+        await expect(error).toBeInViewport()
+        expect(reads).toHaveLength(0)
+        unavailable = false
+        await messages.press('Tab')
+        await expect(older).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect
+          .poll(() => messages.evaluate((node) => Math.abs(node.scrollTop - 320)))
+          .toBeLessThanOrEqual(2)
+        expect(reads).toHaveLength(0)
+
+        unavailable = true
+        await page.reload()
+        await expect(error).toBeInViewport()
+        await button(page, 'Scroll to bottom').click()
+        await expect.poll(() => reads.length).toBe(1)
+        await page.reload()
+        await expect(messages.getByText('Answer 102', { exact: true })).toBeInViewport()
+        await expect(error).toHaveCount(0)
       }
     })
   }

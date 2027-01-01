@@ -71,15 +71,20 @@ export function Conversation({
   const [saved, setSaved] = useState(() => readPosition(positionKey))
   const requested = useRef(new Set<string>())
   const restoring = useRef(Boolean(saved))
-  const { scrollToMessage } = useMessageScroller()
+  const { scrollToMessage, scrollToStart } = useMessageScroller()
   const { end } = useMessageScrollerScrollable()
   const cancel = () => setSaved(undefined)
   const restore = useEffectEvent(() => {
     if (!saved || earlier.loading) return
     if (scrollToMessage(saved[0], { scrollMargin: saved[1], behavior: 'instant' })) return cancel()
     const { cursor, error, load } = earlier
+    if (error) {
+      // Keep the saved position and expose the manual retry without acknowledging newer messages.
+      scrollToStart({ behavior: 'instant' })
+      return
+    }
     // Bound automatic history reads even if the message was deleted or a cursor repeats.
-    if (!cursor || error || requested.current.has(cursor) || requested.current.size >= 10) return cancel()
+    if (!cursor || requested.current.has(cursor) || requested.current.size >= 10) return cancel()
     requested.current.add(cursor)
     load()
   })
@@ -126,9 +131,22 @@ export function Conversation({
         data-slot="message-viewport"
         ref={log}
         aria-label={label}
+        onScroll={(event) => {
+          // Leaving the retry at the top via the scrollbar or Scroll to bottom also abandons restoration.
+          if (saved && earlier.error && end && event.currentTarget.scrollTop > 0) cancel()
+        }}
         onWheel={saved && cancel}
         onTouchMove={saved && cancel}
-        onKeyDown={saved && cancel}
+        onKeyDown={
+          saved &&
+          ((event) => {
+            if (
+              ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key) ||
+              (event.key === ' ' && event.target === event.currentTarget)
+            )
+              cancel()
+          })
+        }
         preserveScrollOnPrepend
       >
         <MessageGroup>
