@@ -155,6 +155,7 @@ function attachRecorderHandlers({
 }
 
 type SessionProps = {
+  cancel: React.ReactElement
   disabled?: boolean
   onIdle: () => void
   onTranscript: (text: string) => void
@@ -268,17 +269,18 @@ export function ComposerDictationSession(props: SessionProps) {
           <Square aria-hidden="true" />
           <span>{formatRecordingDuration(elapsedSeconds)}</span>
         </Button>
-      ) : phase === 'transcribing' ? (
-        <Button variant="outline" aria-label={t('Transcribing…')} disabled>
-          <span className="thinking-spinner inline-flex items-center">
-            <LoaderCircle aria-hidden="true" />
-          </span>
-          <span>{t('Transcribing…')}</span>
-        </Button>
       ) : (
-        <Button variant="icon" aria-label={t('Dictate')} disabled>
-          <LoaderCircle aria-hidden="true" />
-        </Button>
+        <>
+          {phase === 'transcribing' && (
+            <span role="status" className="inline-flex items-center gap-1.5 text-xs">
+              <span className="thinking-spinner inline-flex items-center">
+                <LoaderCircle aria-hidden="true" />
+              </span>
+              {t('Transcribing…')}
+            </span>
+          )}
+          {props.cancel}
+        </>
       )}
     </span>
   )

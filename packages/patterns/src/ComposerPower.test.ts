@@ -843,7 +843,7 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
     ).toBeNull()
   })
 
-  it('keeps the draft editable but blocks delivery until dictation finishes or fails', async () => {
+  it('keeps the draft editable but blocks delivery until dictation finishes, fails or is cancelled', async () => {
     const { composerApi } = await loadComposerApi()
     vi.useFakeTimers()
     const trackStop = vi.fn()
@@ -963,7 +963,35 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
       'steer',
     )
 
-    // Switching threads unmounts the old composer while its transcription is pending.
+    const cancelDictation = (tree: unknown) => {
+      const cancel = button(tree, 'Cancel dictation')
+      expect(cancel.props?.disabled).not.toBe(true)
+      callHandler(cancel, 'onClick')
+    }
+    // The test renderer skips Suspense, so exercise the loading control separately.
+    const setActive = vi.fn()
+    const loading = ComposerDictationButton({
+      active: true,
+      setActive,
+      onTranscript: update,
+      onError: vi.fn(),
+    })
+    cancelDictation(renderNode(loading?.props.fallback))
+    expect(setActive).toHaveBeenCalledWith(false)
+
+    resetHooks()
+    callHandler(button(render(), 'Dictate'), 'onClick')
+    const requesting = render()
+    expect(button(requesting, 'Queue').props?.disabled).toBe(true)
+    cancelDictation(requesting)
+    expect(button(render(), 'Queue').props?.disabled).toBe(false)
+    resetHooks() // Unmount the session before permission resolves.
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(trackStop).toHaveBeenCalledTimes(2)
+    expect(recorderState).toBe('inactive')
+
+    // Cancel an in-flight transcription and ignore its late result.
     let finish!: (result: { text: string }) => void
     transcribeSpy.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -977,6 +1005,8 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
     await Promise.resolve()
     callHandler(button(render(), 'Stop dictation'), 'onClick')
     await vi.waitFor(() => expect(transcribeSpy).toHaveBeenCalledTimes(2))
+    cancelDictation(render())
+    expect(button(render(), 'Queue').props?.disabled).toBe(false)
     resetHooks()
     expect(transcribeSpy.mock.calls[1][2]?.aborted).toBe(true)
     finish({ text: 'Old thread' })
@@ -1121,6 +1151,7 @@ describe('Composer power-user i18n contract', () => {
       'Drop files to attach',
       'Dictate',
       'Stop dictation',
+      'Cancel dictation',
       'Transcribing…',
       'Delivery options',
       'Queue for next step',
