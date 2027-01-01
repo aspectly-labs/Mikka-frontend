@@ -502,27 +502,34 @@ describe('@ Mentions and / Slash Command Popovers', () => {
         createdAt: '2026-12-30T00:00:00Z',
       },
     ]
-    const automations: Schedule[] = [
-      {
-        id: 'a1',
-        version: 1,
-        owner_id: 'owner-1',
-        status: 'active',
-        definition: {
-          title: 'Nightly QA',
-          timezone: 'UTC',
-          timing: { kind: 'manual' },
-          task: { kind: 'dispatch_task', botId: BOT_ID, prompt: 'Run QA' },
-        },
-        next_at: null,
-        last_run_at: null,
-        pinned: false,
+    const automation: Schedule = {
+      id: 'a1',
+      version: 1,
+      owner_id: 'owner-1',
+      status: 'active',
+      definition: {
+        title: 'Nightly QA',
+        timezone: 'UTC',
+        timing: { kind: 'manual' },
+        task: { kind: 'dispatch_task', botId: BOT_ID, prompt: 'Run QA' },
       },
-    ]
+      next_at: null,
+      last_run_at: null,
+      pinned: false,
+      code_review: null,
+    }
     const choices = buildSlashCommandChoices(t, {
       commands: serverCommands,
       skills,
-      automations,
+      automations: [
+        automation,
+        {
+          ...automation,
+          id: 'managed',
+          code_review: { repository: 'v2/github.com/org/repo', enabled: true },
+        },
+        { ...automation, id: 'removed', code_review: 'unavailable' },
+      ],
       capabilities: {
         canCompact: true,
         canSideQuestion: true,
@@ -531,6 +538,7 @@ describe('@ Mentions and / Slash Command Popovers', () => {
         canClear: true,
       },
     })
+    expect(choices.filter((c) => c.kind === 'automation').map((c) => c.value)).toEqual(['automation:a1'])
     expect(choices.map((c) => c.label)).toEqual([
       'help',
       'review',
