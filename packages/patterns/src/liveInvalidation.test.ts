@@ -19,8 +19,11 @@ it('rechecks membership on the personal channel and catches up devices after a r
     workspace: team,
     accounts: [{ id: 'owner', email: 'owner@example.test', choices: [team, home] }],
   }
-  useWorkspaceLiveSync('scope', account, client, vi.fn())
+  const connection = vi.fn()
+  useWorkspaceLiveSync('scope', account, client, connection)
+  const [, , teamStatus] = vi.mocked(watchWorkspace).mock.calls.find(([id]) => id === team.id)!
   const [, dispatch, status] = vi.mocked(watchWorkspace).mock.calls.find(([id]) => id === home.id)!
+  teamStatus('connected')
   status('connecting')
   expect(invalidate).not.toHaveBeenCalled()
   status('connected')
@@ -45,6 +48,11 @@ it('rechecks membership on the personal channel and catches up devices after a r
   status('connected')
   dispatch([])
   expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true, false])
+  expect(connection).toHaveBeenLastCalledWith('connected')
+  status('unavailable')
+  expect(connection).toHaveBeenLastCalledWith('unavailable')
+  teamStatus('connected')
+  expect(connection).toHaveBeenLastCalledWith('unavailable')
 })
 
 it.each(['threadModels', 'models', 'modelOrder', 'subscriptions', 'chat'])(

@@ -362,11 +362,12 @@ export function useWorkspaceLiveSync(
   const workspace = account.workspace.id
   const home = account.accounts[0].choices.find((choice) => choice.kind === 'personal')?.id
   useEffect(() => {
-    let liveStatus: Connection = 'connecting'
     const refreshAccount = () => void client.invalidateQueries({ queryKey: ['account'] })
     function membership(events: WorkspaceLiveEvent[]) {
       if (events.some((e) => e.kind === 'workspace_settings' && e.id === home)) refreshAccount()
     }
+    let workspaceStatus: Connection = 'connecting'
+    let homeStatus: Connection = 'connected'
     const stop = watchWorkspace(
       workspace,
       (events) => {
@@ -374,12 +375,11 @@ export function useWorkspaceLiveSync(
         return refreshWorkspaceQueries(client, scope, workspace, events)
       },
       (status) => {
-        liveStatus = status
-        connect(status)
+        workspaceStatus = status
+        connect(status === 'connected' ? homeStatus : status)
       },
     )
     // Suspended members only get the personal notification, and local devices live on the personal channel.
-    let missedDevices = false
     const stopHome =
       home && home !== workspace
         ? watchWorkspace(
@@ -390,24 +390,17 @@ export function useWorkspaceLiveSync(
               if (deviceEvents.length) return refreshWorkspaceQueries(client, scope, workspace, deviceEvents)
             },
             (status) => {
-              if (status === 'connected' || status === 'unavailable') refreshAccount()
-              if (status === 'offline') missedDevices = true
-              if (status === 'connected' && missedDevices) {
-                missedDevices = false
+              if (status === 'connecting') return
+              const restored = status === 'connected' && homeStatus !== 'connected'
+              homeStatus = status
+              if (workspaceStatus === 'connected') connect(status)
+              if (status !== 'offline') refreshAccount()
+              if (restored)
                 void refreshWorkspaceQueries(client, scope, workspace, [{ kind: 'device_list', id: home }])
-              }
             },
           )
         : undefined
-    // Refetch on window focus only when live push is unavailable (never poll).
-    const onFocus = () => {
-      if (liveStatus === 'unavailable' && globalThis.document?.visibilityState !== 'hidden') {
-        void refreshWorkspaceQueries(client, scope, workspace, [])
-      }
-    }
-    globalThis.window?.addEventListener('focus', onFocus)
     return () => {
-      globalThis.window?.removeEventListener('focus', onFocus)
       stop()
       stopHome?.()
     }

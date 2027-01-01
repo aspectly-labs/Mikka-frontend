@@ -11034,6 +11034,7 @@ test.describe('Paired device Eve', () => {
     turn.outcome = 'answer'
     turn.response = 'There are two release notes.'
     turn.finishedAt = new Date().toISOString()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await page.clock.fastForward(3000)
     await expect(button(page, 'Stop')).toBeEnabled()
     expect(reads).toBe(initial)
