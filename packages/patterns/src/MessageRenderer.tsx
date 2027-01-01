@@ -14,6 +14,7 @@ import {
   type MessagePart,
   type ReportedDelivery,
 } from '@mikka/client'
+import { QuotePreview } from './BotQuoteDock'
 import { Notice } from './controls'
 import { LazyStructuredCard } from './lazyGenUi'
 import { MessageActions } from './MessageActions'
@@ -124,7 +125,7 @@ export function renderMessageParts(
 
 export type MessageItem = Pick<
   Message,
-  'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped' | 'modelLabel'
+  'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'quote' | 'pending' | 'stopped' | 'modelLabel'
 > & {
   parts?: readonly MessagePart[]
   delivery?: ReportedDelivery
@@ -218,6 +219,7 @@ export function MessageRenderer({
         <MessageContent>
           <Bubble align="end" variant="muted">
             <BubbleContent>
+              {item.quote && <QuotePreview quote={item.quote} />}
               {!!item.images &&
                 (item.id && imageScope
                   ? Array.from({ length: item.images }, (_, i) => (

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
+import { BotQuoteDock } from './BotQuoteDock'
 import { lostConnection } from './SendFailure'
 import { replyDraft } from './replyDraft'
 import { workerSetupFailure } from './WorkerSetup'
@@ -95,7 +96,13 @@ function renderBotMessageLog(
         <ConversationItem messageId={pending.id} scrollAnchor>
           <MessageRenderer
             name={botName}
-            item={{ from: 'person', text: pending.text, tools: [], images: pending.image ? 1 : 0 }}
+            item={{
+              from: 'person',
+              text: pending.text,
+              quote: pending.quote,
+              tools: [],
+              images: pending.image ? 1 : 0,
+            }}
           />
         </ConversationItem>
       )}
@@ -149,6 +156,7 @@ function botDraft(
     failed &&
     failed.expectedQuestionId === current &&
     failed.expectedModelId === menu.selected?.id &&
+    failed.quote === draft.quote &&
     failed.text === formatBotDraftText(draft.text, draft.attachments)
       ? failed
       : undefined
@@ -158,7 +166,10 @@ function botDraft(
     const text = patch.text ?? draft.text
     update({
       ...patch,
-      foremanModel: text ? (patch.foremanModel ?? draft.foremanModel ?? menu.picked) : undefined,
+      foremanModel:
+        text || ('quote' in patch ? patch.quote : draft.quote)
+          ? (patch.foremanModel ?? draft.foremanModel ?? menu.picked)
+          : undefined,
     })
   })
   return { ...editor, retryInput }
@@ -218,17 +229,8 @@ function BotHeader({ name }: { name: string }) {
   )
 }
 
-function BotLoadingState({
-  name,
-  error,
-  retry,
-  loadingText,
-}: {
-  name: string
-  error: unknown
-  retry: () => void
-  loadingText: string
-}) {
+function BotLoadingState({ name, error, retry }: { name: string; error: unknown; retry: () => void }) {
+  const { t } = useTranslation('threads')
   return (
     <div className="flex flex-1 flex-col min-h-0">
       <BotHeader name={name} />
@@ -236,7 +238,7 @@ function BotLoadingState({
         <Notice error={error} retry={retry} />
       ) : (
         <p className="m-auto text-muted-foreground" role="status">
-          {loadingText}
+          {t('Loading chat…')}
         </p>
       )}
     </div>
@@ -261,6 +263,7 @@ function botSubmission(
     expectedModelId,
     expectedQuestionId,
     workspace: account.workspace.id,
+    quote: draft.quote,
     text: formatBotDraftText(draft.text, attachments),
     ...rest,
   }
@@ -276,22 +279,27 @@ type BotChatProps = {
   open?: OpenView
 }
 
-function BotComposerDock({
-  notice,
-  error,
-  automationStarted,
-  t,
-}: {
-  notice?: React.ReactNode
-  error: unknown
-  automationStarted: boolean
-  t: Translate
-}) {
+function renderBotComposerDock(
+  t: Translate,
+  automation: ReturnType<typeof useScheduleActions>,
+  menu: ReturnType<typeof useForemanMenu>,
+  botId: string,
+  enabled: boolean,
+  quote: Draft['quote'],
+  edit: (patch: Partial<Draft>) => void,
+) {
   return (
     <>
-      {notice}
-      <Notice error={error} />
-      {automationStarted && (
+      <BotQuoteDock
+        botId={botId}
+        enabled={enabled && !menu.local}
+        local={menu.local}
+        quote={quote}
+        edit={edit}
+      />
+      {menu.notice}
+      <Notice error={automation.error} />
+      {automation.isSuccess && (
         <p role="status" className="text-xs text-muted-foreground">
           {t('Automation started.')}
         </p>
@@ -326,14 +334,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
     return () => registerStop(undefined)
   }, [registerStop, working, stop])
   if (!chat) {
-    return (
-      <BotLoadingState
-        name={name}
-        error={history.error}
-        retry={history.refetch}
-        loadingText={t('Loading chat…')}
-      />
-    )
+    return <BotLoadingState name={name} error={history.error} retry={history.refetch} />
   }
   const visible = pending && pendingTurn(chat.items, pending.id, stream.text)
   const empty = !chat.items.length && !working && !chat.error
@@ -365,14 +366,15 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             workspaceId={local ? undefined : account.workspace.id}
             botId={local ? undefined : bot.id}
             attachmentScope={!local ? { kind: 'bot', id: bot.id } : undefined}
-            dock={
-              <BotComposerDock
-                notice={menu.notice}
-                error={automation.error}
-                automationStarted={automation.isSuccess}
-                t={t}
-              />
-            }
+            dock={renderBotComposerDock(
+              t,
+              automation,
+              menu,
+              bot.id,
+              canSend && !working && !history.error && history.isFetchedAfterMount,
+              pending ? undefined : draft.quote,
+              edit,
+            )}
             allowImages={!local}
             placeholder={placeholder}
             examples={empty ? examples.map(([l, i, p]) => [t(l), i, t(p)] as const) : undefined}
@@ -388,7 +390,8 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             stop={() => stop.mutate()}
             disabled={admitting || stop.isPending || retry.isPending || (!working && !!history.error)}
             sendDisabled={
-              !canSend || (local && !!(draft.image || draft.mentions?.length || draft.attachments?.length))
+              !canSend ||
+              (local && !!(draft.quote || draft.image || draft.mentions?.length || draft.attachments?.length))
             }
             draft={pending ? { text: '' } : draft}
             retrySend={

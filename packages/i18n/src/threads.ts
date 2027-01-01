@@ -1,4 +1,12 @@
 export const threads = {
+  'Quote in chat': '引用到聊天',
+  'Quote whole document': '引用全文',
+  'Add quote': '添加引用',
+  'Remove quote': '移除引用',
+  'Select up to 2,000 characters': '选择最多 2,000 个字符',
+  'Quote v{{version}}': '引用 v{{version}}',
+  'Selected text': '所选文本',
+  'This quote requires a cloud model.': '请切换到云端模型或移除引用。',
   'Choose factory': '选择工厂',
   'The conversation changed while you were drafting.': '你起草回复时，对话有了新进展。',
   'Use draft here': '在此使用草稿',

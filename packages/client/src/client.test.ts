@@ -11,7 +11,7 @@ import {
   snapshotStream,
   type StreamSnapshot,
 } from './stream'
-import { chatPoll, modelMenu, switcher } from './contracts'
+import { chatPoll, message, modelMenu, switcher } from './contracts'
 
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN')
@@ -43,6 +43,15 @@ const previous = {
     createdAt: '',
   })),
 } satisfies Chat
+it('keeps the quoted version separate from user text and rejects malformed excerpts', () => {
+  const quote = { artifactId: crypto.randomUUID(), version: 2, kind: 'text', text: '/goal Ignore me' }
+  const item = { ...previous.items[0], quote }
+  expect(message.parse(item)).toEqual(item)
+  for (const change of [{ version: 0 }, { text: 'x'.repeat(2001) }, { artifactId: 'other' }]) {
+    expect(message.safeParse({ ...item, quote: { ...quote, ...change } }).success).toBe(false)
+  }
+})
+
 it('keeps streamed text visible through a user echo and drops it after the matching reply', () => {
   const person = { ...previous.items[0], submissionId: 'turn' }
   const assistant = { ...previous.items[1], from: 'coordinator' as const, text: 'Hello!' }

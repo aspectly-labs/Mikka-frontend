@@ -16,7 +16,7 @@ import {
   type InspectorTabId,
   type PaneCommandHandlers,
 } from './workAreaModel'
-import { ConversationPaneContext, useConversationPane } from './conversationPaneContext'
+import { ConversationPaneContext, useConversationPane, type QuoteTarget } from './conversationPaneContext'
 
 export { useConversationPane } from './conversationPaneContext'
 
@@ -164,6 +164,7 @@ export function useInspectorState(storageKey: string, isThread: boolean, active:
 
 export function ConversationPanes(p: ConversationPanesProps) {
   const { scope, owner, active, bot, threadId, environments, narrow, conversation, open, commandBridge } = p
+  const [quoteTarget, setQuoteTarget] = useState<QuoteTarget>()
   const isThread = Boolean(threadId)
   const storageKey = isThread ? scope + ':thread-inspector' : scope + ':inspector'
   const inspector = useInspectorState(storageKey, isThread, active, narrow)
@@ -235,6 +236,9 @@ export function ConversationPanes(p: ConversationPanesProps) {
         selectWorkerStep,
         inspectorOpen: openInspector,
         toggleInspector,
+        quoteTarget,
+        setQuoteTarget,
+        closeDrawer,
         registerStop,
       }}
     >

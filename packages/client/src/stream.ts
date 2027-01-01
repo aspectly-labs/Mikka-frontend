@@ -36,6 +36,7 @@ export type Submission = {
   owner: string
   workspace: string
   text: string
+  quote?: Message['quote']
   mentions?: StructuredMention[]
   image?: { data: string; mediaType: string }
 }
@@ -58,6 +59,7 @@ export async function send(input: Submission, signal: AbortSignal): Promise<Crea
         expectedModelId: input.expectedModelId,
         expectedQuestionId: input.expectedQuestionId,
         botId: input.botId,
+        ...(input.quote ? { quote: input.quote } : {}),
         ...(input.mentions?.length ? { mentions: input.mentions } : {}),
       },
       headers: {

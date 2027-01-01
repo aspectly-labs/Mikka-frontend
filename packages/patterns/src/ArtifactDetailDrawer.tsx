@@ -1,3 +1,4 @@
+import { ArtifactQuoteAction } from './ArtifactQuoteAction'
 import { ArtifactHtmlPreview, artifactAction } from './ArtifactHtmlPreview'
 import {
   useArtifactEditor,
@@ -307,6 +308,7 @@ export function ArtifactDetailModal({ s, close }: { s: ArtifactDetailState; clos
     >
       <div data-slot="artifact-detail" className="flex flex-col gap-4 wrap-anywhere">
         <ArtifactLoadBoundary s={s} />
+        <ArtifactQuoteAction key={s.selectedVersion} s={s} close={close} />
         {s.detail && s.selectedVersion !== null && (
           <ArtifactDetailBody s={s} detail={s.detail} selectedVersion={s.selectedVersion} />
         )}

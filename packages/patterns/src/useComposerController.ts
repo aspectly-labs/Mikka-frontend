@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { LucideIcon } from 'lucide-react'
 import type {
@@ -44,6 +44,7 @@ export type ComposerExtras = Pick<Submission, 'image' | 'mentions'> & {
 export type Draft = ComposerExtras & {
   text: string
   submissionId?: string
+  quote?: Submission['quote']
   replyTarget?: string | null
   environmentId?: string
   factoryId?: string | null
@@ -185,7 +186,13 @@ function runComposerSlashAction(
   if (action.kind === 'clear') {
     setToolError(undefined)
     clearAttachments()
-    props.update({ text: '', image: undefined, attachments: undefined, mentions: undefined })
+    props.update({
+      text: '',
+      quote: undefined,
+      image: undefined,
+      attachments: undefined,
+      mentions: undefined,
+    })
     return
   }
   if (action.kind === 'stop') {
@@ -227,6 +234,11 @@ export function useComposerController(props: ComposerProps) {
     automations?: readonly Schedule[]
   } | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (!draft.quote) return
+    const frame = requestAnimationFrame(() => input.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [draft.quote])
   const readOnly = Boolean(disabled || (working && !activeReply))
   const attachmentState = useComposerAttachments({
     scope: attachmentScope,
