@@ -71,7 +71,7 @@ export function buildOpenInIdeMenuItems({
       action: onCopyPath,
     })
   }
-  if (target.gitCheckoutCommand) {
+  if (target.branch && target.gitCheckoutCommand) {
     items.push({
       id: 'copy-checkout',
       label: (
