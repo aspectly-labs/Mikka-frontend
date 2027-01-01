@@ -9,7 +9,7 @@ vi.mock('react', async (load) => ({
 }))
 vi.mock('@mikka/client', () => ({ watchWorkspace: vi.fn(() => vi.fn()) }))
 
-it('only rechecks membership for a personal settings notice or a personal channel handshake', () => {
+it('rechecks membership on the personal channel and catches up devices after a reconnect', () => {
   const team = { id: crypto.randomUUID(), name: 'Team', kind: 'team' as const }
   const home = { id: crypto.randomUUID(), name: 'Personal', kind: 'personal' as const }
   const client = new QueryClient()
@@ -36,9 +36,18 @@ it('only rechecks membership for a personal settings notice or a personal channe
 
   dispatch([{ kind: 'workspace_settings', id: home.id }])
   expect(invalidate.mock.calls).toEqual([[{ queryKey: ['account'] }]])
+
+  const keys = ['chat', 'models', 'factoryWorkers', 'directory'].map((key) => ['scope', key])
+  for (const key of keys) client.setQueryData(key, {})
+  status('offline')
+  status('connecting')
+  expect(keys.every((key) => !client.getQueryState(key)?.isInvalidated)).toBe(true)
+  status('connected')
+  dispatch([])
+  expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true, false])
 })
 
-it.each(['threadModels', 'models', 'modelOrder', 'subscriptions'])(
+it.each(['threadModels', 'models', 'modelOrder', 'subscriptions', 'chat'])(
   'refreshes %s only inside the selected server, owner and workspace',
   async (source) => {
     const client = new QueryClient()

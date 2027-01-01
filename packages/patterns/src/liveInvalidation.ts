@@ -312,7 +312,11 @@ function affectsQuery(
     )
   if (key === 'bots' || key === 'archivedBots' || key === 'botDetail')
     return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
-  if (key === 'chat') return affectsChat(client.getQueryData<Chat>(queryKey), events)
+  // The server returns Bot availability with history, separately from the model menu.
+  if (key === 'chat')
+    return (
+      affectsSettings('models', workspace, events) || affectsChat(client.getQueryData<Chat>(queryKey), events)
+    )
   if (key === 'factoryBlueprints') return events.some((e) => BLUEPRINT_EVENT_KINDS.has(e.kind))
   if (FACTORY_TASK_KEYS.has(key))
     return events.some(
@@ -375,6 +379,7 @@ export function useWorkspaceLiveSync(
       },
     )
     // Suspended members only get the personal notification, and local devices live on the personal channel.
+    let missedDevices = false
     const stopHome =
       home && home !== workspace
         ? watchWorkspace(
@@ -386,6 +391,11 @@ export function useWorkspaceLiveSync(
             },
             (status) => {
               if (status === 'connected' || status === 'unavailable') refreshAccount()
+              if (status === 'offline') missedDevices = true
+              if (status === 'connected' && missedDevices) {
+                missedDevices = false
+                void refreshWorkspaceQueries(client, scope, workspace, [{ kind: 'device_list', id: home }])
+              }
             },
           )
         : undefined

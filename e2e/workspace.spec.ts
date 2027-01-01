@@ -3117,8 +3117,13 @@ test.describe('Eve account selection', () => {
     )
 })
 
-test('the composer keeps a local draft without sending while the Bot is unavailable', async ({ page }) => {
-  await mockWorkspace(page, true, undefined, { chatEnabled: false })
+test('the composer keeps a local draft as the Bot gains and loses a model', async ({ page }) => {
+  const options = { chatEnabled: false }
+  const { sockets, actions } = await mockWorkspace(page, true, undefined, options)
+  let sends = 0
+  page.on('request', (request) => {
+    if (request.headers()['x-mikka-submission-id']) sends++
+  })
   await page.goto('/?view=home')
   await expect(page.getByRole('alert')).toContainText('暂时无法发送')
   const draft = page.getByRole('textbox', { name: '消息', exact: true })
@@ -3126,6 +3131,18 @@ test('the composer keeps a local draft without sending while the Bot is unavaila
   await expect(button(page, '发送')).toBeDisabled()
   await draft.press('Enter')
   await expect(draft).toHaveValue('稍后发送')
+
+  options.chatEnabled = true
+  await sendLive(sockets, 'device_list', workspace.id)
+  await expect(button(page, '发送')).toBeEnabled()
+  await expect(draft).toHaveValue('稍后发送')
+  options.chatEnabled = false
+  await sendLive(sockets, 'model_settings', workspace.id)
+  await expect(page.getByRole('alert')).toContainText('暂时无法发送')
+  await expect(button(page, '发送')).toBeDisabled()
+  await expect(draft).toHaveValue('稍后发送')
+  expect(sends).toBe(0)
+  expect(actions).not.toContain('agents.startThread')
 })
 
 test('single workspace tab bar eliminates stacked inner tabs, persists desktop inspector toggle & width, and opens mobile right-drawer inspector', async ({
