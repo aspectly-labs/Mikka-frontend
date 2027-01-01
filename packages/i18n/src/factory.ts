@@ -288,8 +288,7 @@ export const factory = {
   'Set up {{name}}': '设置 {{name}}',
   'Choose a machine, agent, model and account for each role.': '为每个角色选择机器、执行器、模型和账号。',
   'The selected agent is unavailable on this machine.': '所选执行器在该机器上不可用。',
-  'Connect an online device with Codex, Claude Code, or Cursor, or choose another machine.':
-    '请连接一台已安装 Codex、Claude Code 或 Cursor 的在线设备，或选择其他机器。',
+  'Connect a device or choose another machine.': '请连接设备或改选其他机器',
   'Cursor has no local CLI models reported on this device yet. Sign in to Cursor CLI and reconnect the daemon.':
     '该设备尚未上报 Cursor 本地 CLI 模型。请先登录 Cursor CLI 并重新连接本地服务。',
   Context: '上下文',

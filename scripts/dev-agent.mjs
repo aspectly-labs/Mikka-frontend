@@ -76,7 +76,10 @@ async function verifyAppearance(page, base, workspace) {
 }
 
 async function openWorkspace(browser, accounts, base) {
-  const context = await browser.newContext({ storageState: accounts.owner.storageStatePath })
+  const context = await browser.newContext({
+    storageState: accounts.owner.storageStatePath,
+    locale: check ? 'zh-CN' : undefined,
+  })
   const page = await context.newPage()
   page.setDefaultTimeout(30000)
   const setup = page.locator('[data-slot="worker-setup"]')

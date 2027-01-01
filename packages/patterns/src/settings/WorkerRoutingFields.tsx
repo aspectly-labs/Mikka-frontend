@@ -369,7 +369,7 @@ export function useWorkerRouting(
         <p role="alert" className="text-xs text-destructive">
           {missingAgent
             ? t('The selected agent is unavailable on this machine.')
-            : t('Connect an online device with Codex, Claude Code, or Cursor, or choose another machine.')}
+            : t('Connect a device or choose another machine.')}
         </p>
       )}
       {queries.map((query, index) => (

@@ -23,7 +23,13 @@ export function StageWorkerSettings({
   scope: string
   workspaceId: string
   worker: FactoryWorker
-  setup?: { saveLabel: string; noMachine: ReactNode; previous: ReactNode; reviewAfter?: WorkerRouting }
+  setup?: {
+    saveLabel: string
+    noMachine: ReactNode
+    previous: ReactNode
+    resume: ReactNode
+    reviewAfter?: WorkerRouting
+  }
   onSaved: () => void
   openSettings: OpenSettings
 }) {
@@ -73,17 +79,21 @@ export function StageWorkerSettings({
       <Notice error={save.error} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         {setup ? (
-          <div>{setup.previous}</div>
+          <div>{route && setup.resume ? setup.resume : setup.previous}</div>
         ) : (
           <span className="text-xs text-muted-foreground">{t('New assignments use these settings.')}</span>
         )}
-        <Button
-          variant="primary"
-          disabled={!assignment || save.isPending || !route}
-          onClick={() => assignment && save.mutate(assignment, { onSuccess: onSaved })}
-        >
-          {save.isPending ? t('Saving…') : (setup?.saveLabel ?? t('Save'))}
-        </Button>
+        {setup?.resume && !route ? (
+          setup.resume
+        ) : (
+          <Button
+            variant="primary"
+            disabled={!assignment || save.isPending || !route}
+            onClick={() => assignment && save.mutate(assignment, { onSuccess: onSaved })}
+          >
+            {save.isPending ? t('Saving…') : (setup?.saveLabel ?? t('Save'))}
+          </Button>
+        )}
       </div>
     </div>
   )

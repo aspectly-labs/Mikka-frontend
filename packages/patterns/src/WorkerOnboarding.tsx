@@ -155,20 +155,16 @@ function RoleSetup({
             setup={{
               saveLabel: left === 1 && !editing ? t('Save and enter workspace') : t('Save and continue'),
               noMachine: <ConnectMachine openSettings={openSettings} />,
-              previous: (
-                <>
-                  {previous && (
-                    <Button onClick={() => setEditing(previous)}>
-                      <ArrowLeft />
-                      {t(previous === 'planner' ? 'Change planner' : 'Change implementer')}
-                    </Button>
-                  )}
-                  {editing && (
-                    <Button onClick={() => setEditing(undefined)}>
-                      {t(next?.id === 'implementer' ? 'Back to implementer' : 'Back to reviewer')}
-                    </Button>
-                  )}
-                </>
+              previous: previous && (
+                <Button onClick={() => setEditing(previous)}>
+                  <ArrowLeft />
+                  {t(previous === 'planner' ? 'Change planner' : 'Change implementer')}
+                </Button>
+              ),
+              resume: editing && (
+                <Button variant="outline" onClick={() => setEditing(undefined)}>
+                  {t(next?.id === 'implementer' ? 'Back to implementer' : 'Back to reviewer')}
+                </Button>
               ),
               reviewAfter: worker.id === 'reviewer' ? implementer?.routing : undefined,
             }}
