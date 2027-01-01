@@ -2079,6 +2079,39 @@ test.describe('Automation Factory binding', () => {
     expect(ui.filters.at(-1)).toBe(second.id)
   })
 
+  test('New factory requires a current environment even when there is only one', async ({ page }) => {
+    const ui = await setup(page)
+    ui.state.environments = []
+    await page.goto('/')
+    if ((page.viewportSize()?.width ?? 768) < 768) await button(page, 'Workspace navigation').click()
+    await button(page, 'New factory').click()
+    const dialog = page.getByRole('dialog', { name: 'New factory' })
+    const name = dialog.getByLabel('Name')
+    const save = dialog.getByRole('button', { name: 'Create', exact: true })
+    const picker = dialog.getByRole('combobox', { name: 'Choose environment' })
+    await name.fill('Docs')
+    await expect(save).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Create environment' }).click()
+    const environment = page.getByRole('dialog', { name: 'New workspace environment' })
+    await expect(environment.getByLabel('Name')).toHaveValue('')
+    await environment.getByLabel('Name').fill('Scratch')
+    await environment.getByRole('button', { name: 'Cancel' }).click()
+    await expect(name).toHaveValue('Docs')
+    ui.state.environments = [secondEnv]
+    await ui.refresh()
+    await expect(picker).toHaveText('Choose environment')
+    await expect(save).toBeDisabled()
+    await picker.click()
+    await page.getByRole('option', { name: secondEnv.name }).click()
+    await expect(save).toBeEnabled()
+    ui.state.environments = [firstEnv]
+    await ui.refresh()
+    await expect(picker).toHaveText('Choose environment')
+    await expect(save).toBeDisabled()
+    await name.press('Enter')
+    await expect(dialog).toBeVisible()
+  })
+
   test('global Home requires a Bot choice and does not silently choose the coordinator', async ({ page }) => {
     const ui = await setup(page)
     await page.goto('/?view=automations&factory=home')
@@ -7201,8 +7234,40 @@ test.describe('Workspace shell', () => {
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
+  test('New factory retries keep the intent key until the environment changes', async ({ page }) => {
+    await mockWorkspace(page, true, undefined, { withExtraBot: true })
+    const keys: string[] = []
+    await page.route('**/mikka/api/rpc', (route) => {
+      const request = route.request()
+      if (request.postDataJSON().action !== 'bots.createBot') return route.fallback()
+      keys.push(request.headers()['idempotency-key'])
+      return route.abort()
+    })
+    await page.goto('/')
+    await button(page, 'New factory').click()
+    const dialog = page.getByRole('dialog', { name: 'New factory' })
+    await dialog.getByLabel('Name').fill('Docs')
+    const picker = dialog.getByRole('combobox', { name: 'Choose environment' })
+    const save = dialog.getByRole('button', { name: 'Create', exact: true })
+    await picker.click()
+    await page.getByRole('option', { name: '生产构建环境' }).click()
+    await save.click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await save.click()
+    await expect.poll(() => keys.length).toBe(2)
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBe(keys[0])
+    await picker.click()
+    await page.getByRole('option', { name: '预发构建环境' }).click()
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await save.click()
+    await expect.poll(() => keys.length).toBe(3)
+    expect(keys[2]).toBeTruthy()
+    expect(keys[2]).not.toBe(keys[0])
+  })
+
   test('a late New Bot response refreshes the rail without closing a newer dialog', async ({ page }) => {
-    await mockWorkspace(page)
+    await mockWorkspace(page, true, undefined, { withExtraBot: true })
     const request = deferred()
     const release = deferred()
     const created = { id: '00000000-0000-4000-8000-000000000078', name: 'Background Bot', coordinator: false }
@@ -7225,6 +7290,8 @@ test.describe('Workspace shell', () => {
     const dialog = page.getByRole('dialog', { name: 'New factory' })
     await create.click()
     await dialog.getByLabel('Name').fill(created.name)
+    await dialog.getByRole('combobox', { name: 'Choose environment' }).click()
+    await page.getByRole('option', { name: '生产构建环境' }).click()
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
     await request.promise
     await page.keyboard.press('Escape')
@@ -7408,11 +7475,12 @@ test.describe('Workspace shell', () => {
         })
       }
       if (action === 'bots.createBot') {
+        expect(args[0].environmentId).toBe('00000000-0000-4000-8000-000000000099')
         const created = {
           id: '00000000-0000-4000-8000-000000000078',
           name: String((args[0] as { name?: string } | undefined)?.name ?? 'Docs Factory'),
           coordinator: false,
-          environmentId: envId,
+          environmentId: args[0].environmentId,
         }
         createdBots.push(created)
         return route.fulfill({ json: { version: 1, ok: true, result: created } })
@@ -7695,6 +7763,9 @@ test.describe('Workspace shell', () => {
     await rail.getByRole('button', { name: 'New factory', exact: true }).click()
     const createModal = page.getByRole('dialog', { name: 'New factory' })
     await createModal.getByLabel('Name').fill('Docs Factory')
+    await expect(createModal.getByRole('button', { name: 'Create', exact: true })).toBeDisabled()
+    await createModal.getByRole('combobox', { name: 'Choose environment' }).click()
+    await page.getByRole('option', { name: '预发构建环境' }).click()
     await createModal.getByRole('button', { name: 'Create', exact: true }).click()
     await expect(createModal).toHaveCount(0)
     await expect(nav.getByRole('button', { name: 'Switch factory: Docs Factory', exact: true })).toBeVisible()
