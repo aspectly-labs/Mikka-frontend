@@ -12,7 +12,7 @@ import {
   snapshotStream,
   type StreamSnapshot,
 } from './stream'
-import { chatPoll, modelMenu, switcher } from './contracts'
+import { chatPoll, message, modelMenu, switcher } from './contracts'
 
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN')
@@ -44,45 +44,103 @@ const previous = {
     createdAt: '',
   })),
 } satisfies Chat
-it('keeps streamed text visible through a user echo and drops it after the matching reply', () => {
+describe('Bot delivery handoff', () => {
   const person = { ...previous.items[0], submissionId: 'turn' }
-  const assistant = { ...previous.items[1], from: 'coordinator' as const, text: 'Hello!' }
-  expect(pendingTurn([], 'turn', 'Hel')).toEqual({
-    items: [],
-    showPerson: true,
-    reply: 'Hel',
-    echoed: false,
+  const streamId = 'eve:session:turn'
+  const live: StreamSnapshot = {
+    streamId,
+    text: 'Hello',
+    parts: [
+      { type: 'data-tools', data: [{ id: 'read', name: 'read', status: 'completed' }] },
+      { type: 'text', text: 'Hello', state: 'streaming' },
+    ],
+  }
+  const reply = { ...previous.items[1], from: 'coordinator' as const, streamId, text: 'Hel' }
+  const pending = { id: 'turn', text: 'Ask' }
+
+  it('keeps one reply and its live parts through partial history without mutating it', () => {
+    const optimistic = pendingTurn([], pending, live)
+    expect(optimistic.items.map((row) => row.text)).toEqual(['Ask', 'Hello'])
+    expect(pendingTurn([person], pending, live).items.map((row) => row.text)).toEqual(['1', 'Hello'])
+    const snapshot = [person, reply]
+    const result = pendingTurn(snapshot, pending, live)
+    expect(result.items).toEqual([person, { ...reply, text: 'Hello', parts: live.parts }])
+    expect(result.streaming).toBe(true)
+    expect(reply.text).toBe('Hel')
+    const equal = pendingTurn([person, { ...reply, text: live.text }], pending, live)
+    expect(equal.items[1].parts).toBe(live.parts)
   })
-  expect(pendingTurn([person], 'turn', 'Hel')).toEqual({
-    items: [person],
-    showPerson: false,
-    reply: 'Hel',
-    echoed: false,
+
+  it('uses the saved identity for longer, corrected, stopped and tool-only replies', () => {
+    for (const saved of [
+      { ...reply, text: 'Hello!' },
+      { ...reply, text: 'Edited' },
+      { ...reply, stopped: true as const },
+      { ...reply, text: '', tools: ['read'] },
+    ]) {
+      const result = pendingTurn(
+        [person, saved],
+        pending,
+        saved.text ? live : { ...live, text: '', parts: live.parts.slice(0, 1) },
+      )
+      expect(result.items).toEqual([person, saved])
+      expect(result.streaming).toBe(false)
+    }
   })
-  expect(pendingTurn([person, assistant], 'turn', 'Hello')).toEqual({
-    items: [person, assistant],
-    showPerson: false,
-    reply: '',
-    echoed: true,
+
+  it('never takes a matching prefix from a different delivery or moves past a later question', () => {
+    const other = { ...reply, streamId: 'eve:session:other' }
+    const next = previous.items[1]
+    const result = pendingTurn([person, other, next, { ...other, text: 'Hello!' }], pending, live)
+    expect(result.items.map((row) => row.text)).toEqual(['1', 'Hel', 'Hello', '2', 'Hello!'])
+    expect(pendingTurn([person, next, reply], pending, live).items.map((row) => row.text)).toEqual([
+      '1',
+      '2',
+      'Hello',
+    ])
   })
-  expect(pendingTurn([person, previous.items[1], assistant], 'turn', 'Hello').reply).toBe('Hello')
-})
-it('shows a longer live prefix in the persisted row without altering the server snapshot', () => {
-  const person = { ...previous.items[0], submissionId: 'turn' }
-  const partial = { ...previous.items[1], from: 'coordinator' as const, text: 'Hel', tools: ['read'] }
-  const snapshot = [person, partial]
-  expect(pendingTurn(snapshot, 'turn', 'Hello')).toEqual({
-    items: [person, { ...partial, text: 'Hello' }],
-    showPerson: false,
-    reply: '',
-    echoed: true,
+
+  it('does not restart an unfinished tool in stopped history', () => {
+    const saved = message.parse({
+      ...reply,
+      text: '',
+      stopped: true,
+      tools: ['read'],
+      activity: { tools: [{ call: 'a', name: 'read', state: 'running', at: 0 }] },
+    })
+    expect(saved.parts).toEqual([
+      { type: 'data-tools', data: [{ id: 'a', name: 'read', status: 'recorded' }] },
+    ])
   })
-  expect(partial.text).toBe('Hel')
-  expect(pendingTurn(snapshot, 'turn', 'Other')).toEqual({
-    items: snapshot,
-    showPerson: false,
-    reply: 'Other',
-    echoed: false,
+
+  it('keeps only safe call status and placement from history', () => {
+    const saved = message.parse({
+      ...reply,
+      text: 'One\n\nTwo',
+      tools: ['read', 'test'],
+      activity: {
+        thought: true,
+        reasoningAt: [1],
+        tools: [
+          { call: 'a', name: 'read', at: 3, state: 'done', input: 'private' },
+          { call: 'b', name: 'test', at: 3, state: 'error', output: 'private' },
+        ],
+      },
+    })
+    expect(saved.streamId).toBe(streamId)
+    expect(saved.parts).toEqual([
+      { type: 'text', text: 'One' },
+      {
+        type: 'data-tools',
+        data: [
+          { id: 'a', name: 'read', status: 'completed' },
+          { id: 'b', name: 'test', status: 'error' },
+        ],
+      },
+      { type: 'text', text: 'Two' },
+    ])
+    expect(saved).not.toHaveProperty('activity')
+    expect(JSON.stringify(saved)).not.toContain('private')
   })
 })
 describe('durable history', () => {
@@ -252,7 +310,15 @@ it('projects live Eve reasoning, tool calls, and text into ordered MessageParts 
   const snapshots: StreamSnapshot[] = []
   const delivery = {
     deliveryId: 'd1',
+    sessionId: 'session',
     stream: async function* () {
+      yield { meta, type: 'delivery.consumed', data: { deliveryId: 'd1', turnId: 't1', parts: [] } }
+      yield {
+        meta,
+        scope: { turnId: 'other' },
+        type: 'content.delta',
+        data: { partId: 'p1', kind: 'text', delta: 'unrelated' },
+      }
       for (const event of events) yield event
     },
   }
@@ -262,7 +328,7 @@ it('projects live Eve reasoning, tool calls, and text into ordered MessageParts 
   expect(snapshots.length).toBeGreaterThanOrEqual(5)
   expect(snapshots[0].text).toBe('')
   expect(snapshots[0].parts).toEqual([{ type: 'reasoning', id: 'r1', text: 'Checking ', state: 'streaming' }])
-  expect(snapshots.at(-1)).toEqual(snap)
+  expect(snapshots.at(-1)).toEqual({ ...snap, streamId: 'eve:session:t1' })
 })
 
 describe('Stripe client contract', () => {

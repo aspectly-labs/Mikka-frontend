@@ -299,6 +299,12 @@ export const schedule = z.object({
   tags: z.optional(z.array(z.string())),
   disabled_reason: z.nullish(z.string()),
   webhook_key_set: z.optional(z.boolean()),
+  code_review: z.nullish(
+    z.union([
+      z.object({ repository: z.string().check(z.minLength(1)), enabled: z.boolean() }),
+      z.literal('unavailable'),
+    ]),
+  ),
   can_take_over: z.optional(z.boolean()),
   next_at: z.nullable(wireTimestamp),
   last_run_at: z.nullish(wireTimestamp),

@@ -97,7 +97,7 @@ function CreateCanvasBody(p: {
           bot={p.bot}
           environmentId={p.environmentId}
           isDispatch
-          hasExternal={hasExternal}
+          triggers={draft.triggers}
           eachRun={draft.advanced.eachRun}
           hasSingleThread={false}
           disabled={p.pending}

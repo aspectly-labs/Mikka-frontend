@@ -30,7 +30,7 @@ For a shared PR preview, use a stable protected preview URL and a separate backe
 
 ### Open a development workspace without typing a password
 
-Run `pnpm dev:web:agent` from the frontend root after starting the isolated backend in step 1. It starts Vite, leases a test account pair and opens a dedicated Chromium window signed in through Better Auth. Keep the window open while editing. Close it or press Ctrl+C to release the pair. Use `pnpm dev:web:agent --check` for a headless check of account identity, the time zone RPC, appearance changes persisted across reload, sign-out and cleanup. Run it with `MIKKA_WEB_BASE=/mikka/` to exercise the hosted mount.
+Run `pnpm dev:web:agent` from the frontend root after starting the isolated backend in step 1. It starts Vite, leases a test account pair and opens a dedicated Chromium window signed in through Better Auth. Keep the window open while editing. Close it or press Ctrl+C to release the pair. Use `pnpm dev:web:agent --check` to verify identity, reload, sign-out and cleanup. For a new workspace the check verifies that Worker setup still blocks entry after reload. With all three Workers configured it checks the time zone RPC and persisted appearance changes. Run it with `MIKKA_WEB_BASE=/mikka/` to exercise the hosted mount.
 
 Configure the runner once in the isolated Linux environment.
 

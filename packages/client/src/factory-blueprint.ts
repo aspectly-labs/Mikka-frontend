@@ -77,6 +77,7 @@ const stageRun = o({
   id: s,
   issueId: nullable(s),
   threadId: ns,
+  homeBotId: nsh(uuid()),
   title: s,
   stage: s,
   internalStage: s,
