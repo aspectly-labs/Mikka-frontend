@@ -7502,6 +7502,63 @@ test.describe('Workspace shell', () => {
     expect(keys[2]).not.toBe(keys[0])
   })
 
+  test('New factory enables Create after an in-flight environments refresh settles with identical data', async ({
+    page,
+  }) => {
+    await mockWorkspace(page, true, undefined, { withExtraBot: true })
+    let envCalls = 0
+    const secondRefreshStarted = deferred()
+    const releaseSecondRefresh = deferred()
+    const createdPayloads: unknown[] = []
+    await page.route('**/mikka/api/rpc', async (route) => {
+      const request = route.request()
+      const { action, args } = request.postDataJSON()
+      if (action === 'bots.listBotEnvironments') {
+        envCalls += 1
+        if (envCalls === 2) {
+          secondRefreshStarted.resolve()
+          await releaseSecondRefresh.promise
+        }
+        return route.fallback()
+      }
+      if (action === 'bots.createBot') {
+        createdPayloads.push(args)
+        return route.fulfill({
+          json: {
+            version: 1,
+            ok: true,
+            result: {
+              id: '00000000-0000-4000-8000-000000000079',
+              name: 'Docs',
+              coordinator: false,
+              environmentId: '00000000-0000-4000-8000-000000000090',
+            },
+          },
+        })
+      }
+      return route.fallback()
+    })
+    await page.goto('/')
+    await secondRefreshStarted.promise
+    await button(page, 'New factory').click()
+    const dialog = page.getByRole('dialog', { name: 'New factory' })
+    await dialog.getByLabel('Name').fill('Docs')
+    const secondRefreshDone = page.waitForResponse(
+      (res) =>
+        res.url().includes('/mikka/api/rpc') &&
+        res.request().postDataJSON()?.action === 'bots.listBotEnvironments',
+    )
+    releaseSecondRefresh.resolve()
+    await secondRefreshDone
+    const picker = dialog.getByRole('combobox', { name: 'Choose environment' })
+    const save = dialog.getByRole('button', { name: 'Create', exact: true })
+    await picker.click()
+    await page.getByRole('option', { name: '生产构建环境' }).click()
+    await expect(save).toBeEnabled()
+    await save.click()
+    await expect.poll(() => createdPayloads.length).toBe(1)
+  })
+
   test('a late New Bot response refreshes the rail without closing a newer dialog', async ({ page }) => {
     await mockWorkspace(page, true, undefined, { withExtraBot: true })
     const request = deferred()
