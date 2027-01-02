@@ -111,6 +111,7 @@ export function Composer(props: ComposerProps) {
       >
         <PromptInputBody>
           <ComposerAttachmentChips
+            fileStatus={ctrl.fileStatus}
             image={image}
             attachments={attachments}
             onRemoveImage={() => update({ image: undefined })}

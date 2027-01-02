@@ -60,6 +60,76 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
     await expect(composerApi.searchMentions(WORKSPACE_ID, 'file', 'x')).rejects.toThrow()
   })
 
+  it('lists live workspace files, creates file mentions with AbortSignal, and submits steer file mentions', async () => {
+    const target = { workspaceId: WORKSPACE_ID, runId: RUN_ID, repoId: TASK_ID }
+    const seen: { url: string; body?: unknown; signal?: AbortSignal | null; idempotencyKey?: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const headers = (init?.headers ?? {}) as Record<string, string>
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined
+        seen.push({ url, body, signal: init?.signal, idempotencyKey: headers['Idempotency-Key'] })
+        if (url.includes('/workspace/files?')) {
+          return jsonResponse({
+            ok: true,
+            identity: target,
+            entries: [
+              { kind: 'directory', path: 'src' },
+              { kind: 'file', path: 'src/App.tsx' },
+            ],
+          })
+        }
+        if (body?.action === 'create') {
+          return jsonResponse({
+            ok: true,
+            mention: {
+              id: FILE_ID,
+              runId: RUN_ID,
+              repoId: TASK_ID,
+              files: [{ path: 'src/App.tsx' }],
+              omitted: 0,
+            },
+          })
+        }
+        return jsonResponse({ ok: true, runId: RUN_ID, continued: false, messageId: SIDE_ID })
+      }),
+    )
+
+    const listAbort = new AbortController()
+    expect(await composerApi.workspaceFiles(target, 'App', listAbort.signal)).toEqual(['src/App.tsx'])
+    expect(seen[0].url).toContain(`runs/${RUN_ID}/workspace/files?`)
+    expect(seen[0].url).toContain('kind=search')
+    expect(seen[0].url).toContain('query=App')
+
+    const createAbort = new AbortController()
+    expect(await composerApi.createFileMention(target, 'src/App.tsx', createAbort.signal)).toBe(FILE_ID)
+    expect(seen[1].body).toEqual({
+      action: 'create',
+      workspaceId: WORKSPACE_ID,
+      repoId: TASK_ID,
+      selection: { kind: 'file', path: 'src/App.tsx' },
+    })
+    expect(seen[1].signal).toBeDefined()
+
+    expect(await composerApi.submitFileMentions(target, [FILE_ID], 'Check @src/App.tsx', BOT_ID)).toEqual({
+      ok: true,
+      runId: RUN_ID,
+      continued: false,
+      messageId: SIDE_ID,
+    })
+    expect(seen[2].body).toEqual({
+      action: 'submit',
+      delivery: 'steer',
+      workspaceId: WORKSPACE_ID,
+      repoId: TASK_ID,
+      ids: [FILE_ID],
+      text: 'Check @src/App.tsx',
+      requestId: BOT_ID,
+    })
+    expect(seen[2].idempotencyKey).toBe(BOT_ID)
+  })
+
   it('shows encoded filenames on sent messages without turning ordinary text into downloads', () => {
     const file = { id: FILE_ID, name: '测试 #1.csv' }
     expect(personMessageFiles(withChatFiles('Review', [file]))).toEqual({
@@ -309,6 +379,9 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
     expect(queueChangeResult.parse({ status: 'edited' })).toEqual({ status: 'edited' })
     expect(queueChangeResult.parse({ status: 'invalid' })).toEqual({ status: 'invalid' })
 
+    expect(
+      formatTextWithMentions('@Eve', [{ kind: 'bot', id: BOT_ID, label: 'Eve', start: 0, end: 4 }]),
+    ).toBe(`[[bot:${BOT_ID}]]`)
     const text = 'Check @ENG-42 and @Fix auth with @src/App.tsx and @PR #9'
     const formatted = formatTextWithMentions(text, [
       { kind: 'task', id: TASK_ID, label: 'ENG-42', start: 6, end: 13 },

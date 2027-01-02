@@ -17,7 +17,10 @@ export type ChatFile = {
 export type MentionSearchType = 'file' | 'thread' | 'task' | 'pr' | 'bot'
 export type StructuredMentionKind = MentionSearchType
 
+export type FileMentionTarget = { runId: string; repoId: string; workspaceId: string }
+
 export type StructuredMention = {
+  fileTarget?: FileMentionTarget
   kind: StructuredMentionKind
   id: string
   label: string
@@ -54,6 +57,8 @@ export function formatTextWithMentions(text: string, mentions: readonly Structur
       output = output.slice(0, item.start) + `[[issue:${item.id}]]` + output.slice(item.end)
     } else if (item.kind === 'thread') {
       output = output.slice(0, item.start) + `[[run:${item.id}]]` + output.slice(item.end)
+    } else if (item.kind === 'bot') {
+      output = output.slice(0, item.start) + `[[bot:${item.id}]]` + output.slice(item.end)
     } else if (item.kind === 'pr') {
       output = output.slice(0, item.start) + item.id + output.slice(item.end)
     }

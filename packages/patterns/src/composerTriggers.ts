@@ -1,7 +1,10 @@
 import type { UseTranslationResponse } from 'react-i18next'
 import {
+  ApiError,
+  describeError,
   loadComposerApi,
   type Bot,
+  type FileMentionTarget,
   type Command,
   type InstalledSkill,
   type MentionSearchItem,
@@ -48,7 +51,17 @@ export function isSupportedSlashCommand(command: Command): boolean {
   return true
 }
 
-const REMOTE_MENTION_TYPES: readonly MentionSearchType[] = ['file', 'thread', 'task', 'pr']
+const REMOTE_MENTION_TYPES: readonly MentionSearchType[] = ['thread', 'task', 'pr']
+const WORKSPACE_FILES_UNAVAILABLE = new Set([
+  'workspace_not_found',
+  'workspace_checkout_unavailable',
+  'workspace_machine_unavailable',
+  'workspace_unsupported',
+])
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError'
+}
 
 function encodeMentionValue(kind: StructuredMentionKind, id: string): string {
   return `${kind}:${id}`
@@ -65,12 +78,16 @@ export function decodeMentionChoice(choice: Pick<ComposerTriggerChoice, 'value' 
   return { kind, id, label: choice.label }
 }
 
+const GROUP_LABELS = {
+  bot: 'Bots',
+  file: 'Files',
+  thread: 'Threads',
+  task: 'Tasks',
+  pr: 'Pull requests',
+} as const
+
 function groupLabel(t: Translate, kind: StructuredMentionKind): string {
-  if (kind === 'bot') return t('Bots')
-  if (kind === 'file') return t('Files')
-  if (kind === 'thread') return t('Threads')
-  if (kind === 'task') return t('Tasks')
-  return t('Pull requests')
+  return t(GROUP_LABELS[kind])
 }
 
 function matchesQuery(query: string, ...fields: (string | null | undefined)[]): boolean {
@@ -125,13 +142,14 @@ export function buildMentionChoices(
       value: encodeMentionValue('file', filePath),
       label: filePath,
       group: groupLabel(t, 'file'),
+      description: t('Steer only'),
       kind: 'file',
       keywords: [filePath],
     })
   }
 
   for (const item of remote) {
-    if (item.type === 'file' && item.title && seen.has(encodeMentionValue('file', item.title))) continue
+    if (item.type === 'file') continue
     pushUnique(mentionItemToChoice(t, item))
   }
   return out
@@ -141,25 +159,47 @@ export function createMentionLoader({
   t,
   workspaceId,
   bots,
-  threadFiles,
+  fileTarget,
+  onError,
 }: {
   t: Translate
   workspaceId: string
   bots?: readonly Bot[]
-  threadFiles?: readonly string[]
+  fileTarget?: FileMentionTarget
+  onError?: (message: string | undefined) => void
 }): (query: string, signal: AbortSignal) => Promise<ComposerTriggerChoice[]> {
+  let reportedError = false
   return async (query: string, signal: AbortSignal) => {
     const { composerApi } = await loadComposerApi()
     if (signal.aborted) return []
-    const settled = await Promise.allSettled(
-      REMOTE_MENTION_TYPES.map((type) => composerApi.searchMentions(workspaceId, type, query, signal)),
-    )
+    const [fileResult, ...remoteResults] = await Promise.allSettled([
+      fileTarget ? composerApi.workspaceFiles(fileTarget, query, signal) : Promise.resolve(undefined),
+      ...REMOTE_MENTION_TYPES.map((type) => composerApi.searchMentions(workspaceId, type, query, signal)),
+    ])
     if (signal.aborted) return []
-    const remote: MentionSearchItem[] = []
-    for (const result of settled) {
-      if (result.status === 'fulfilled') remote.push(...result.value.items)
+    let lookupError: unknown
+    let files: string[] | undefined
+    if (fileResult.status === 'fulfilled') {
+      files = fileResult.value
+    } else if (
+      !(fileResult.reason instanceof ApiError && WORKSPACE_FILES_UNAVAILABLE.has(fileResult.reason.code)) &&
+      !isAbortError(fileResult.reason)
+    ) {
+      lookupError = fileResult.reason
     }
-    return buildMentionChoices(t, bots, threadFiles, remote, query)
+    const remote: MentionSearchItem[] = []
+    for (const result of remoteResults) {
+      if (result.status === 'fulfilled') remote.push(...result.value.items)
+      else if (!lookupError && !isAbortError(result.reason)) lookupError = result.reason
+    }
+    if (lookupError) {
+      reportedError = true
+      onError?.(describeError(lookupError))
+    } else if (reportedError) {
+      reportedError = false
+      onError?.(undefined)
+    }
+    return buildMentionChoices(t, bots, files, remote, query)
   }
 }
 
@@ -185,56 +225,30 @@ export function parseQuickSlashSubmit(
   return null
 }
 
+const QUICK_ACTIONS = [
+  ['canCompact', 'compact', 'Compact thread context', 'quick', undefined, undefined],
+  ['canSideQuestion', 'side', 'Ask a side question without interrupting', 'quick', '<question>', ['btw']],
+  ['canStop', 'stop', 'Stop the active thread', 'quick-immediate', undefined, undefined],
+  ['canNewThread', 'new', 'Start a new thread', 'quick-immediate', undefined, undefined],
+  ['canClear', 'clear', 'Clear composer draft', 'quick-immediate', undefined, undefined],
+] as const
+
 function appendQuickActions(
   t: Translate,
   capabilities: ComposerSlashCapabilities,
   add: (key: string, choice: ComposerTriggerChoice) => void,
 ) {
-  if (capabilities.canCompact) {
-    add('compact', {
-      value: 'compact',
-      label: 'compact',
-      description: t('Compact thread context'),
-      group: t('Quick actions'),
-      kind: 'quick',
-    })
-  }
-  if (capabilities.canSideQuestion) {
-    add('side', {
-      value: 'side',
-      label: 'side',
-      hint: '<question>',
-      description: t('Ask a side question without interrupting'),
-      group: t('Quick actions'),
-      kind: 'quick',
-      keywords: ['btw'],
-    })
-  }
-  if (capabilities.canStop) {
-    add('stop', {
-      value: 'stop',
-      label: 'stop',
-      description: t('Stop the active thread'),
-      group: t('Quick actions'),
-      kind: 'quick-immediate',
-    })
-  }
-  if (capabilities.canNewThread) {
-    add('new', {
-      value: 'new',
-      label: 'new',
-      description: t('Start a new thread'),
-      group: t('Quick actions'),
-      kind: 'quick-immediate',
-    })
-  }
-  if (capabilities.canClear) {
-    add('clear', {
-      value: 'clear',
-      label: 'clear',
-      description: t('Clear composer draft'),
-      group: t('Quick actions'),
-      kind: 'quick-immediate',
+  const group = t('Quick actions')
+  for (const [cap, name, desc, kind, hint, keywords] of QUICK_ACTIONS) {
+    if (!capabilities[cap]) continue
+    add(name, {
+      value: name,
+      label: name,
+      hint,
+      description: t(desc),
+      group,
+      kind,
+      keywords: keywords ? [...keywords] : undefined,
     })
   }
 }

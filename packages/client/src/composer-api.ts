@@ -3,7 +3,13 @@ import { commandItem } from './contracts'
 import { isDesktop } from './desktop'
 import { ApiError } from './error'
 import { mutateRpc, postBinary, rest, rpc } from './transport'
-import type { ChatFile, ChatFileScope, MentionSearchItem, MentionSearchType } from './composer-shared'
+import type {
+  ChatFile,
+  ChatFileScope,
+  FileMentionTarget,
+  MentionSearchItem,
+  MentionSearchType,
+} from './composer-shared'
 
 const CHAT_RASTER_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
@@ -21,31 +27,28 @@ export function supportedChatFile(name: string): boolean {
   return true
 }
 
+const ok = z.literal(true)
+const uuid = z.uuid()
+const str = z.string()
+const nonEmpty = str.check(z.minLength(1))
+const posInt = z.int().check(z.positive())
+const nonNegInt = z.int().check(z.nonnegative())
+const UPLOAD_TIMEOUT_MS = 120_000
+
 const chatFileSchema = z.object({
-  id: z.uuid(),
-  name: z.string().check(z.minLength(1), z.maxLength(255)),
-  mediaType: z.string(),
-  size: z.int().check(z.positive()),
+  id: uuid,
+  name: str.check(z.minLength(1), z.maxLength(255)),
+  mediaType: str,
+  size: posInt,
 })
 
 const initAttachmentResult = z.union([
-  z.object({
-    id: z.uuid(),
-    uploadUrl: z.url(),
-    headers: z.record(z.string(), z.string()),
-  }),
-  z.object({
-    id: z.uuid(),
-    chunkSize: z.int().check(z.positive()),
-  }),
+  z.object({ id: uuid, uploadUrl: z.url(), headers: z.record(str, str) }),
+  z.object({ id: uuid, chunkSize: posInt }),
 ])
 
-const partAckResult = z.object({
-  id: z.optional(z.uuid()),
-  received: z.optional(z.int().check(z.nonnegative())),
-})
-
-const deleteAttachmentResult = z.object({ removed: z.literal(true) })
+const partAckResult = z.object({ id: z.optional(uuid), received: z.optional(nonNegInt) })
+const deleteAttachmentResult = z.object({ removed: ok })
 
 const mentionSearchType = z.enum(['file', 'thread', 'task', 'pr', 'bot'])
 const mentionSearchResult = z.object({
@@ -53,33 +56,23 @@ const mentionSearchResult = z.object({
   items: z.array(
     z.object({
       type: mentionSearchType,
-      id: z.string().check(z.minLength(1)),
-      title: z.nullable(z.string()),
-      detail: z.nullable(z.string()),
-      offset: z.optional(z.int().check(z.nonnegative())),
+      id: nonEmpty,
+      title: z.nullable(str),
+      detail: z.nullable(str),
+      offset: z.optional(nonNegInt),
     }),
   ),
 })
 
-const dictationResult = z.object({ text: z.string() })
-
+const dictationResult = z.object({ text: str })
 const threadCommandsResult = z.object({
-  harness: z.string(),
+  harness: str,
   commands: z.array(commandItem),
   discovering: z.boolean(),
-  terminalSlashCommands: z.optional(z.array(z.string())),
+  terminalSlashCommands: z.optional(z.array(str)),
 })
-
-const compactThreadResult = z.object({
-  requested: z.literal(true),
-  runId: z.uuid(),
-  continued: z.boolean(),
-})
-
-const btwThreadResult = z.object({
-  stored: z.literal(true),
-  sideThreadId: z.uuid(),
-})
+const compactThreadResult = z.object({ requested: ok, runId: uuid, continued: z.boolean() })
+const btwThreadResult = z.object({ stored: ok, sideThreadId: uuid })
 
 function isLoopbackHost(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
@@ -119,6 +112,15 @@ function normalizeAudioMediaType(raw: string): string {
   return base.startsWith('audio/') ? base : 'audio/webm'
 }
 
+function completeAttachment(id: string, idempotencyKey?: string, signal?: AbortSignal): Promise<ChatFile> {
+  return rest(chatFileSchema, 'chat/attachments', {
+    body: { operation: 'complete', id },
+    idempotencyKey: idempotencyKey ? idempotencyKey + ':complete' : undefined,
+    signal,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  })
+}
+
 async function uploadDirectGrant(
   id: string,
   uploadUrl: string,
@@ -133,15 +135,10 @@ async function uploadDirectGrant(
     headers: filterDirectUploadHeaders(headers),
     body: file,
     credentials: 'omit',
-    signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(120_000)]),
+    signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(UPLOAD_TIMEOUT_MS)]),
   })
   if (!put.ok) throw new ApiError(put.status, 'unavailable')
-  return rest(chatFileSchema, 'chat/attachments', {
-    body: { operation: 'complete', id },
-    idempotencyKey: idempotencyKey ? idempotencyKey + ':complete' : undefined,
-    signal,
-    timeoutMs: 120_000,
-  })
+  return completeAttachment(id, idempotencyKey, signal)
 }
 
 async function uploadChunked(
@@ -157,7 +154,11 @@ async function uploadChunked(
       'chat/attachments?' + new URLSearchParams({ id }),
       file,
       'application/octet-stream',
-      { idempotencyKey: idempotencyKey ? idempotencyKey + ':body' : undefined, signal, timeoutMs: 120_000 },
+      {
+        idempotencyKey: idempotencyKey ? idempotencyKey + ':body' : undefined,
+        signal,
+        timeoutMs: UPLOAD_TIMEOUT_MS,
+      },
     )
   }
   const totalParts = Math.ceil(file.size / chunkSize)
@@ -172,19 +173,81 @@ async function uploadChunked(
       {
         idempotencyKey: idempotencyKey ? `${idempotencyKey}:part:${part}` : undefined,
         signal,
-        timeoutMs: 120_000,
+        timeoutMs: UPLOAD_TIMEOUT_MS,
       },
     )
   }
-  return rest(chatFileSchema, 'chat/attachments', {
-    body: { operation: 'complete', id },
-    idempotencyKey: idempotencyKey ? idempotencyKey + ':complete' : undefined,
-    signal,
-    timeoutMs: 120_000,
-  })
+  return completeAttachment(id, idempotencyKey, signal)
 }
 
+const workspacePath = (runId: string, tail: string) =>
+  'runs/' + encodeURIComponent(runId) + '/workspace/' + tail
+
 export const composerApi = {
+  async workspaceFiles(
+    { runId, workspaceId, repoId }: FileMentionTarget,
+    query: string,
+    signal: AbortSignal,
+  ) {
+    const params = new URLSearchParams({ workspaceId, repoId, kind: query ? 'search' : 'tree', limit: '30' })
+    if (query) params.set('query', query)
+    const result = await rest(
+      z.object({
+        ok,
+        identity: z.object({
+          runId: z.literal(runId),
+          repoId: z.literal(repoId),
+          workspaceId: z.literal(workspaceId),
+        }),
+        entries: z.array(z.object({ kind: z.enum(['file', 'directory']), path: nonEmpty })),
+      }),
+      workspacePath(runId, 'files?' + params),
+      { signal },
+    )
+    return result.entries.filter((entry) => entry.kind === 'file').map((entry) => entry.path)
+  },
+
+  async createFileMention(
+    { runId, workspaceId, repoId }: FileMentionTarget,
+    path: string,
+    signal?: AbortSignal,
+  ) {
+    const { mention } = await rest(
+      z.object({
+        ok,
+        mention: z.object({
+          id: uuid,
+          runId: z.literal(runId),
+          repoId: z.literal(repoId),
+          files: z.tuple([z.object({ path: z.literal(path) })]),
+          omitted: z.literal(0),
+        }),
+      }),
+      workspacePath(runId, 'mentions'),
+      {
+        body: { action: 'create', workspaceId, repoId, selection: { kind: 'file', path } },
+        signal,
+      },
+    )
+    return mention.id
+  },
+
+  submitFileMentions(
+    { runId, workspaceId, repoId }: FileMentionTarget,
+    ids: string[],
+    text: string,
+    requestId: string,
+  ) {
+    return rest(
+      z.object({ ok, runId: z.literal(runId), continued: z.literal(false), messageId: uuid }),
+      workspacePath(runId, 'mentions'),
+      {
+        body: { action: 'submit', delivery: 'steer', workspaceId, repoId, ids, text, requestId },
+        idempotencyKey: requestId,
+      },
+    )
+  },
+
   searchMentions: (
     workspaceId: string,
     type: MentionSearchType,

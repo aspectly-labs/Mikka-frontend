@@ -4,19 +4,22 @@ import type { LucideIcon } from 'lucide-react'
 import type {
   Bot,
   Command,
+  FileMentionTarget,
   InstalledSkill,
   ModelChoice,
   Schedule,
   StructuredMention,
-  StructuredMentionKind,
   Submission,
   ThreadStart,
 } from '@mikka/client'
+import { describeError, loadComposerApi } from '@mikka/client'
+import { sameFileTarget } from './fileMentions'
 import { COMPOSER_MAX_LENGTH, formatReplyPayload } from './composerShared'
-import { useComposerAttachments, type ComposerAttachment, type AttachmentTarget } from './ComposerAttachments'
+import { useComposerAttachments, type AttachmentTarget, type ComposerAttachment } from './ComposerAttachments'
 import {
   buildSlashCommandChoices,
   createMentionLoader,
+  decodeMentionChoice,
   parseQuickSlashSubmit,
   type ComposerSlashAction,
   type ComposerSlashCapabilities,
@@ -72,7 +75,7 @@ export type ComposerProps = {
   workspaceId?: string
   botId?: string
   attachmentScope?: AttachmentTarget
-  threadFiles?: readonly string[]
+  fileTarget?: FileMentionTarget
   threadCommandTarget?: { issueId: string | null; runId: string }
   commands?: Command[]
   skills?: readonly InstalledSkill[]
@@ -145,6 +148,7 @@ function useComposerTriggerLists(
   props: ComposerProps,
   readOnly: boolean,
   lazySlash: { choices: ComposerTriggerChoice[]; automations?: readonly Schedule[] } | null,
+  onMentionError: (message: string | undefined) => void,
 ) {
   const { t } = useTranslation('threads')
   const { working, workspaceId, commands, bots } = props
@@ -175,10 +179,28 @@ function useComposerTriggerLists(
     () => (workspaceId ? undefined : (bots ?? []).map((b) => ({ value: b.id, label: b.name, kind: 'bot' }))),
     [workspaceId, bots],
   )
+  const fileTarget =
+    (props.draft.mentions?.filter((item) => item.kind === 'file').length ?? 0) >= 5
+      ? undefined
+      : props.fileTarget
+  const targetRepoId = fileTarget?.repoId
+  const targetRunId = fileTarget?.runId
+  const targetWorkspaceId = fileTarget?.workspaceId
   const mentionLoader = useMemo(
     () =>
-      workspaceId ? createMentionLoader({ t, workspaceId, bots, threadFiles: props.threadFiles }) : undefined,
-    [t, workspaceId, bots, props.threadFiles],
+      workspaceId
+        ? createMentionLoader({
+            t,
+            workspaceId,
+            bots,
+            fileTarget:
+              targetRepoId && targetRunId && targetWorkspaceId
+                ? { repoId: targetRepoId, runId: targetRunId, workspaceId: targetWorkspaceId }
+                : undefined,
+            onError: onMentionError,
+          })
+        : undefined,
+    [t, workspaceId, bots, targetRepoId, targetRunId, targetWorkspaceId, onMentionError],
   )
   return { t, slashCapabilities, actions, staticMentions, mentionLoader }
 }
@@ -230,6 +252,77 @@ function selectComposerCommand(
   }
 }
 
+function useMentionSelection(
+  props: ComposerProps,
+  input: React.RefObject<HTMLTextAreaElement | null>,
+  setToolError: (message?: string) => void,
+) {
+  const {
+    draft: { text, mentions = [] },
+    update,
+  } = props
+  const { t } = useTranslation('threads')
+  const [selecting, setSelecting] = useState(false)
+  const [selectionError, setSelectionError] = useState<string>()
+  const pendingAbort = useRef<AbortController | null>(null)
+  useEffect(() => () => pendingAbort.current?.abort(), [])
+  const fileRefs = mentions.filter((item) => item.kind === 'file')
+  const unresolved = fileRefs.some((item) => !item.id)
+  const broken = fileRefs.some(
+    (item) =>
+      !item.id ||
+      !sameFileTarget(item.fileTarget, props.fileTarget) ||
+      text.slice(item.start, item.end) !== '@' + item.label,
+  )
+  const moveMentions = (next: string) =>
+    shiftMentions(text, next, input.current?.selectionStart ?? next.length, mentions)
+  const handleSelectMention = async (start: number, choice: ComposerTriggerChoice) => {
+    const selected = decodeMentionChoice(choice)
+    const area = input.current
+    const others = moveMentions(area?.value ?? text).filter((m) => m.start !== start)
+    const item = { ...selected, start, end: start + choice.label.length + 1 }
+    if (selected.kind !== 'file') return update({ mentions: [...others, item] })
+    const fileTarget = props.fileTarget
+    const pending = { ...item, id: '', fileTarget }
+    setSelectionError(undefined)
+    update({ mentions: [...others, pending] })
+    if (!fileTarget || !area) return
+    pendingAbort.current?.abort()
+    const ctrl = new AbortController()
+    pendingAbort.current = ctrl
+    setToolError(undefined)
+    setSelecting(true)
+    try {
+      const { composerApi } = await loadComposerApi()
+      const id = await composerApi.createFileMention(fileTarget, selected.id, ctrl.signal)
+      if (
+        !ctrl.signal.aborted &&
+        input.current === area &&
+        area.value.slice(start, item.end) === '@' + selected.label
+      ) {
+        update({ mentions: [...others, { ...pending, id }] })
+      }
+    } catch (error) {
+      if (!ctrl.signal.aborted) setSelectionError(describeError(error))
+    } finally {
+      if (pendingAbort.current === ctrl) {
+        pendingAbort.current = null
+        setSelecting(false)
+      }
+    }
+  }
+  const error =
+    broken && !selecting
+      ? ((unresolved ? selectionError : undefined) ?? t('Remove the file mention and select it again.'))
+      : undefined
+  const fileStatus = selecting
+    ? t('Referencing file…')
+    : fileRefs.length && !broken
+      ? [t('Referenced files'), ...fileRefs.map((item) => item.label)].join(' · ')
+      : undefined
+  return { selecting, fileRefs, broken, error, handleSelectMention, moveMentions, fileStatus }
+}
+
 export function useComposerController(props: ComposerProps) {
   const { draft, update, working, activeReply, disabled, attachmentScope } = props
   const { image, attachments = [], text, mentions = [] } = draft
@@ -247,17 +340,17 @@ export function useComposerController(props: ComposerProps) {
     const frame = requestAnimationFrame(() => input.current?.focus())
     return () => cancelAnimationFrame(frame)
   }, [draft.quote])
-  const readOnly = Boolean(disabled)
+  const selection = useMentionSelection(props, input, setToolError)
+  const { selecting, broken, handleSelectMention, moveMentions } = selection
+  const readOnly = Boolean(selecting || disabled)
   const attachmentState = useComposerAttachments({
     scope: attachmentScope,
     attachments,
     onChange: (next) => update({ attachments: next.length ? next : undefined }),
     onError: setToolError,
   })
-  const triggers = useComposerTriggerLists(props, readOnly, lazySlash)
+  const triggers = useComposerTriggerLists(props, readOnly, lazySlash, setToolError)
   const { t, slashCapabilities } = triggers
-  const moveMentions = (next: string) =>
-    shiftMentions(text, next, input.current?.selectionStart ?? next.length, mentions)
   const attachSingleImage = (blob: File) => {
     setToolError(undefined)
     update({ image: undefined })
@@ -282,6 +375,7 @@ export function useComposerController(props: ComposerProps) {
     !readOnly &&
     (!working || !!activeReply) &&
     !props.review &&
+    !broken &&
     !props.controlsDisabled &&
     !props.sendDisabled &&
     !dictating &&
@@ -296,6 +390,7 @@ export function useComposerController(props: ComposerProps) {
   const dispatchSubmit = (delivery?: 'queue' | 'steer') => {
     if (!ready) return
     const quick = parseQuickSlashSubmit(text, slashCapabilities)
+    if (quick && selection.fileRefs.length) return setToolError(t('Steer only'))
     if (quick) return executeSlashAction(quick)
     props.submit(
       {
@@ -313,16 +408,6 @@ export function useComposerController(props: ComposerProps) {
       (schedule) => props.onSlashAction?.({ kind: 'automation', schedule }),
       executeSlashAction,
     )
-  const handleSelectMention = (start: number, choice: ComposerTriggerChoice) => {
-    const kind = (choice.kind as StructuredMentionKind | undefined) ?? 'bot'
-    const id = choice.value.startsWith(`${kind}:`) ? choice.value.slice(kind.length + 1) : choice.value
-    update({
-      mentions: [
-        ...moveMentions(input.current?.value ?? text).filter((m) => m.start !== start),
-        { kind, id, label: choice.label, start, end: start + choice.label.length + 1 },
-      ],
-    })
-  }
   return {
     ...triggers,
     input,
@@ -331,11 +416,12 @@ export function useComposerController(props: ComposerProps) {
     dictating,
     setDictating,
     ready,
+    fileStatus: selection.fileStatus,
     payloadLength,
     toolError:
       attachmentState.changedTarget && !readOnly
         ? t('Remove attachments to change the destination.')
-        : toolError,
+        : (selection.error ?? toolError),
     setToolError,
     slashOpened,
     setSlashOpened,

@@ -1,3 +1,4 @@
+import { sendFileMentions } from './fileMentions'
 import { i18n } from '@mikka/i18n'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bot, Command, Detail, InstalledSkill, Schedule } from '@mikka/client'
@@ -545,12 +546,6 @@ describe('@ Mentions and / Slash Command Popovers', () => {
   it('merges bots, thread files, and remote mention categories cleanly and survives partial backend errors', async () => {
     const { composerApi } = await loadComposerApi()
     const spy = vi.spyOn(composerApi, 'searchMentions').mockImplementation(async (_ws, type) => {
-      if (type === 'file') {
-        return {
-          type: 'file',
-          items: [{ type: 'file', id: FILE_ID, title: 'src/Composer.tsx', detail: '1 file' }],
-        }
-      }
       if (type === 'thread') {
         return {
           type: 'thread',
@@ -566,25 +561,203 @@ describe('@ Mentions and / Slash Command Popovers', () => {
       throw new ApiError(503, 'searchFailed')
     })
 
+    const files = vi
+      .spyOn(composerApi, 'workspaceFiles')
+      .mockResolvedValue(['packages/patterns/src/Composer.tsx'])
     const loader = createMentionLoader({
       t,
       workspaceId: WS_ID,
       bots,
-      threadFiles: ['packages/patterns/src/Composer.tsx'],
+      fileTarget: { workspaceId: WS_ID, runId: RUN_ID, repoId: FILE_ID },
     })
     const results = await loader('', new AbortController().signal)
-    expect(spy).toHaveBeenCalledTimes(4)
+    expect(spy).toHaveBeenCalledTimes(3)
     expect(results.map((r) => [r.kind, r.label, r.group])).toEqual([
       ['bot', 'Eve', 'Bots'],
       ['file', 'packages/patterns/src/Composer.tsx', 'Files'],
-      ['file', 'src/Composer.tsx', 'Files'],
       ['thread', 'Refactor auth', 'Threads'],
       ['task', 'Add dictation', 'Tasks'],
     ])
-    expect(decodeMentionChoice(results[4])).toEqual({ kind: 'task', id: TASK_ID, label: 'Add dictation' })
+    expect(decodeMentionChoice(results[3])).toEqual({ kind: 'task', id: TASK_ID, label: 'Add dictation' })
 
+    const noTarget = await createMentionLoader({ t, workspaceId: WS_ID })('', new AbortController().signal)
+    expect(noTarget.some((item) => item.kind === 'file')).toBe(false)
+    expect(files).toHaveBeenCalledTimes(1)
+    files.mockRestore()
     const filtered = buildMentionChoices(t, bots, ['src/a.ts', 'src/b.ts'], [], 'a.ts')
     expect(filtered.map((item) => item.label)).toEqual(['src/a.ts'])
+  })
+
+  it('surfaces real mention lookup failures via onError, ignores unavailable worktrees and aborts, and clears on recovery', async () => {
+    const { composerApi } = await loadComposerApi()
+    const target = { workspaceId: WS_ID, runId: RUN_ID, repoId: FILE_ID }
+    const onError = vi.fn()
+    const filesSpy = vi.spyOn(composerApi, 'workspaceFiles')
+    const searchSpy = vi.spyOn(composerApi, 'searchMentions')
+
+    // 1. Real 500 on workspaceFiles reports error without hiding healthy remote sources
+    filesSpy.mockRejectedValueOnce(new ApiError(500, 'unavailable', 'req_500'))
+    searchSpy.mockResolvedValue({
+      type: 'thread',
+      items: [{ type: 'thread', id: RUN_ID, title: 'Fix auth', detail: 'running' }],
+    })
+    const loader = createMentionLoader({ t, workspaceId: WS_ID, bots, fileTarget: target, onError })
+    const withFileError = await loader('', new AbortController().signal)
+    expect(withFileError.map((item) => item.kind)).toEqual(['bot', 'thread'])
+    expect(onError).toHaveBeenLastCalledWith('Connection failed. Try again.')
+
+    // 2. Subsequent clean lookup clears the prior lookup error
+    filesSpy.mockResolvedValueOnce(['src/App.tsx'])
+    const recovered = await loader('', new AbortController().signal)
+    expect(recovered.map((item) => item.kind)).toEqual(['bot', 'file', 'thread'])
+    expect(onError).toHaveBeenLastCalledWith(undefined)
+
+    // 3. Expected worktree unavailability does not raise a lookup error
+    onError.mockClear()
+    filesSpy.mockRejectedValueOnce(new ApiError(409, 'workspace_machine_unavailable'))
+    const offlineWorktree = await loader('', new AbortController().signal)
+    expect(offlineWorktree.map((item) => item.kind)).toEqual(['bot', 'thread'])
+    expect(onError).not.toHaveBeenCalled()
+
+    // 4. All remote searchMentions failing with 403 surfaces access error instead of silent empty results
+    filesSpy.mockResolvedValueOnce([])
+    searchSpy.mockRejectedValue(new ApiError(403, 'forbidden', 'req_403'))
+    const forbidden = await loader('', new AbortController().signal)
+    expect(forbidden.map((item) => item.kind)).toEqual(['bot'])
+    expect(onError).toHaveBeenLastCalledWith('You do not have access to this workspace.')
+
+    // 5. Aborted lookup returns empty without touching onError
+    onError.mockClear()
+    const aborted = new AbortController()
+    aborted.abort()
+    expect(await loader('', aborted.signal)).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it('surfaces real createFileMention errors without masking, clears on removal, distinguishes stale target, and aborts on unmount', async () => {
+    const { composerApi } = await loadComposerApi()
+    const targetA = { workspaceId: WS_ID, runId: RUN_ID, repoId: TASK_ID }
+    const targetB = { workspaceId: WS_ID, runId: BOT_ID, repoId: TASK_ID }
+    let draft: Draft = { text: '@src/App.tsx ' }
+    let currentTarget: typeof targetA | undefined = targetA
+    const render = () =>
+      renderRoot(() =>
+        Composer({
+          online: true,
+          workspaceId: WS_ID,
+          fileTarget: currentTarget,
+          draft,
+          update: (patch) => {
+            draft = { ...draft, ...patch }
+          },
+          welcome: false,
+          working: true,
+          activeReply: 'steer',
+          submit: vi.fn(),
+        }),
+      )
+    const alerts = (tree: unknown) =>
+      findAll(tree, (el) => el.props?.role === 'alert').map((el) => collectText(el))
+    const sendDisabled = (tree: unknown) =>
+      findAll(tree, (el) => el.type === 'mock-button' && el.props?.type === 'submit')[0].props?.disabled
+
+    const tree1 = render()
+    const textarea1 = findAll(tree1, (el) => el.type === 'mock-textarea')[0]
+    const inputRef = textarea1.props?.inputRef as { current: HTMLTextAreaElement | null }
+    inputRef.current = { value: draft.text, selectionStart: draft.text.length } as HTMLTextAreaElement
+
+    // 1. Real 403 error from createFileMention surfaces verbatim (NOT masked by generic stale-mention copy)
+    const createSpy = vi
+      .spyOn(composerApi, 'createFileMention')
+      .mockRejectedValueOnce(new ApiError(403, 'forbidden', 'req_mention_403'))
+    await callHandler(textarea1, 'onSelectMention', 0, {
+      value: 'file:src/App.tsx',
+      label: 'src/App.tsx',
+      kind: 'file',
+    })
+    const afterFail = render()
+    expect(alerts(afterFail)).toEqual(['You do not have access to this workspace.'])
+    expect(sendDisabled(afterFail)).toBe(true)
+
+    // 2. Removing the failed mention clears the error cleanly with no stale leak
+    draft = { text: 'Proceed without file', mentions: [] }
+    inputRef.current = { value: draft.text, selectionStart: draft.text.length } as HTMLTextAreaElement
+    const afterRemove = render()
+    expect(alerts(afterRemove)).toEqual([])
+    expect(sendDisabled(afterRemove)).toBe(false)
+
+    // 3. Successful selection followed by fileTarget change shows stale-target copy (never old 403 error)
+    draft = { text: '@src/App.tsx ', mentions: [] }
+    inputRef.current = { value: draft.text, selectionStart: draft.text.length } as HTMLTextAreaElement
+    createSpy.mockResolvedValueOnce(FILE_ID)
+    const treeReady = render()
+    await callHandler(findAll(treeReady, (el) => el.type === 'mock-textarea')[0], 'onSelectMention', 0, {
+      value: 'file:src/App.tsx',
+      label: 'src/App.tsx',
+      kind: 'file',
+    })
+    expect(draft.mentions?.[0]?.id).toBe(FILE_ID)
+    expect(alerts(render())).toEqual([])
+    expect(sendDisabled(render())).toBe(false)
+
+    currentTarget = targetB
+    const afterTargetChange = render()
+    expect(alerts(afterTargetChange)).toEqual(['Remove the file mention and select it again.'])
+    expect(sendDisabled(afterTargetChange)).toBe(true)
+
+    // 4. Unmounting mid-selection aborts the in-flight createFileMention request
+    currentTarget = targetA
+    draft = { text: '@src/App.tsx ', mentions: [] }
+    inputRef.current = { value: draft.text, selectionStart: draft.text.length } as HTMLTextAreaElement
+    let capturedSignal: AbortSignal | undefined
+    let rejectPending!: (err: unknown) => void
+    createSpy.mockImplementationOnce(
+      (_target, _path, signal) =>
+        new Promise((_resolve, reject) => {
+          capturedSignal = signal
+          rejectPending = reject
+        }),
+    )
+    const treePending = render()
+    const inFlight = callHandler(
+      findAll(treePending, (el) => el.type === 'mock-textarea')[0],
+      'onSelectMention',
+      0,
+      { value: 'file:src/App.tsx', label: 'src/App.tsx', kind: 'file' },
+    ) as Promise<void>
+    await vi.waitFor(() => expect(capturedSignal).toBeDefined())
+    expect(capturedSignal?.aborted).toBe(false)
+    resetHooks()
+    expect(capturedSignal?.aborted).toBe(true)
+    const abortErr = new Error('Aborted')
+    abortErr.name = 'AbortError'
+    rejectPending(abortErr)
+    await inFlight
+  })
+
+  it('binds selected file IDs to the original workspace and worker and never downgrades to text', async () => {
+    const { composerApi } = await loadComposerApi()
+    const target = { workspaceId: WS_ID, runId: RUN_ID, repoId: TASK_ID }
+    const file = { kind: 'file' as const, label: 'a.ts', start: 0, end: 5, id: FILE_ID, fileTarget: target }
+    const expired = new ApiError(409, 'workspace_request_expired', 'expired-request')
+    const send = vi.spyOn(composerApi, 'submitFileMentions').mockRejectedValue(expired)
+    try {
+      for (const [ws, run, steer] of [
+        [BOT_ID, RUN_ID, true],
+        [WS_ID, BOT_ID, true],
+        [WS_ID, RUN_ID, false],
+      ] as const)
+        await expect(sendFileMentions([file], ws, run, steer, '@a.ts', BOT_ID)).rejects.toMatchObject({
+          code: 'referenceBroken',
+        })
+      expect(send).not.toHaveBeenCalled()
+      await expect(
+        sendFileMentions([file, file], WS_ID, RUN_ID, true, '@a.ts @a.ts', BOT_ID),
+      ).rejects.toMatchObject({ code: 'referenceBroken', requestId: expired.requestId, cause: expired })
+      expect(send).toHaveBeenCalledExactlyOnceWith(target, [FILE_ID], '@a.ts @a.ts', BOT_ID)
+    } finally {
+      send.mockRestore()
+    }
   })
 
   it('builds slash commands prioritizing frontend quick actions, filtering unsupported host commands, deduplicating skills, and adding automations without fake /fork', () => {
