@@ -62,8 +62,6 @@ void i18n.init({
         '{{count, number}} unchanged lines_one': '{{count, number}} unchanged line',
         '{{count, number}} uncommitted changes_one': '{{count, number}} uncommitted change',
         '{{count, number}} files_one': '{{count, number}} file',
-        'No local diff. View {{count, number}} files on GitHub._one':
-          'No local diff. View {{count, number}} file on GitHub.',
         '{{count, number}} CI checks failing. Force merge?_one':
           '{{count, number}} CI check failing. Force merge?',
         '{{count, number}} items_one': '{{count, number}} item',

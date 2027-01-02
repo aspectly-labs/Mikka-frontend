@@ -11,12 +11,7 @@ import { AgentBrandMark } from './ProviderMark'
 import { SemanticPill } from './PlanningBadges'
 import * as pull from './PullReviewSections'
 
-export type PullDetailDrawerProps = {
-  scope: string
-  target: pull.PullTarget
-  threadId?: string
-  close: () => void
-}
+export type PullDetailDrawerProps = { scope: string; target: pull.PullTarget; close: () => void }
 type PullTabId = 'overview' | 'review' | 'files'
 
 function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefresh: () => void }) {
@@ -347,7 +342,7 @@ function PullLifecycleBar({ detail, onMutated }: { detail: PullDetail; onMutated
 
 function PullDetailBody(p: {
   scope: string
-  threadId?: string
+  failed: boolean
   detail: PullDetail
   refreshing: boolean
   onRefresh: () => void
@@ -378,8 +373,8 @@ function PullDetailBody(p: {
       <pull.PullDiscussionAndReviewSection detail={p.detail} onMutated={p.onMutated} />
     </div>
   )
-  const files = (
-    <pull.PullDiffSection scope={p.scope} threadId={p.threadId} detail={p.detail} active={tab === 'files'} />
+  const files = !p.failed && (
+    <pull.PullDiffSection scope={p.scope} detail={p.detail} active={tab === 'files'} />
   )
   return (
     <>
@@ -401,44 +396,47 @@ function PullDetailBody(p: {
   )
 }
 
-export function PullDetailDrawer({ scope, target, threadId, close }: PullDetailDrawerProps) {
+export function PullDetailDrawer({ scope, target, close }: PullDetailDrawerProps) {
   const { t } = useTranslation('inspector')
   const client = useQueryClient()
   const detailKey = [scope, 'pullDetail', target.repo, target.number]
-  const detailQuery = useQuery({
+  const { data, error, refetch, isPending, isFetching } = useQuery({
     queryKey: detailKey,
     queryFn: ({ signal }) => api.pullDetail(target.repo, target.number, signal),
     retry: false,
   })
-  const detail = detailQuery.data ?? null
+  const detail = pull.canShowPullDetail(error) ? data : null
+  const refresh = () => {
+    void refetch()
+    void client.invalidateQueries({ queryKey: [scope, 'pullFiles', target.repo, target.number] })
+  }
   const onMutated = () => {
-    void client.invalidateQueries({ queryKey: detailKey })
-    void client.invalidateQueries({ queryKey: [scope, 'pulls'] })
-    void client.invalidateQueries({ queryKey: [scope, 'directory'] })
+    for (const queryKey of [detailKey, [scope, 'pulls'], [scope, 'directory']])
+      void client.invalidateQueries({ queryKey })
   }
 
   return (
     <Modal
       side="right"
       closeLabel={t('Close', { ns: 'shell' })}
-      title={detail?.title || target.title || `${target.repo} #${target.number}`}
+      title={detail?.title || (!error && target.title) || `${target.repo} #${target.number}`}
       close={close}
     >
       <div data-slot="pull-detail" className="flex flex-col gap-4 wrap-anywhere">
-        <Notice error={detailQuery.error} retry={() => void detailQuery.refetch()} />
-        {detailQuery.isPending && (
+        <Notice error={error} retry={refresh} />
+        {isPending && (
           <p role="status" className="text-xs text-muted-foreground">
             {t('Loading PR details…')}
           </p>
         )}
         {detail && (
           <PullDetailBody
-            key={`${detail.repo}#${detail.number}`}
+            key={`${scope}:${detail.repo}#${detail.number}`}
             scope={scope}
-            threadId={threadId}
             detail={detail}
-            refreshing={detailQuery.isFetching}
-            onRefresh={() => void detailQuery.refetch()}
+            refreshing={isFetching}
+            failed={Boolean(error)}
+            onRefresh={refresh}
             onMutated={onMutated}
           />
         )}

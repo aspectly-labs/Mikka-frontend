@@ -83,7 +83,9 @@ export function DiffFileContent({
           data-slot="diff-binary-notice"
           className="border-t bg-sidebar px-3 py-2 text-xs text-muted-foreground"
         >
-          {t('No line diff for binary files')}
+          {file.patchUnavailable
+            ? t('GitHub did not provide a patch for this file.')
+            : t('No line diff for binary files')}
         </div>
       ) : file.hunks.length === 0 ? (
         <div

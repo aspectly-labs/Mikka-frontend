@@ -192,12 +192,7 @@ export function InspectorPullsSection({
             </Modal>
           }
         >
-          <PullDetailDrawer
-            scope={scope}
-            target={selectedPull}
-            threadId={threadId}
-            close={() => setSelectedPull(null)}
-          />
+          <PullDetailDrawer scope={scope} target={selectedPull} close={() => setSelectedPull(null)} />
         </Suspense>
       )}
     </section>

@@ -2,6 +2,7 @@ import { i18n } from '@mikka/i18n'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   api,
+  ApiError,
   isValidHeadSha,
   type ChangedFile,
   type Pull,
@@ -14,6 +15,11 @@ import { Button, Disclosure, Modal, Picker, SectionTabs, SegmentedControl, Texta
 type HookStateSlot = { value: unknown; setter: ReturnType<typeof vi.fn> }
 const stateOverrides: unknown[] = []
 const stateSlots: HookStateSlot[] = []
+const queries: {
+  queryKey: unknown[]
+  enabled?: boolean
+  queryFn?: (ctx: { signal: AbortSignal }) => unknown
+}[] = []
 const queryResults = new Map<string, Record<string, unknown>>()
 const invalidatedKeys: unknown[][] = []
 const mutationRuns: {
@@ -65,6 +71,7 @@ vi.mock('@tanstack/react-query', () => ({
     queryFn?: (ctx: { signal: AbortSignal }) => unknown
     enabled?: boolean
   }) => {
+    queries.push(opts)
     const key = String(opts.queryKey[1] ?? '')
     const match = queryResults.get(key)
     if (match)
@@ -119,7 +126,6 @@ import {
   canDirectMerge,
   canSubmitPullReview,
   describePullRefusal,
-  extractReviewThreadDiffs,
   filterReviewThreads,
   formatPullTimestamp,
   formatThreadLocation,
@@ -326,6 +332,7 @@ beforeEach(async () => {
   vi.restoreAllMocks()
   stateOverrides.length = 0
   stateSlots.length = 0
+  queries.length = 0
   queryResults.clear()
   invalidatedKeys.length = 0
   mutationRuns.length = 0
@@ -533,7 +540,7 @@ describe('CI check-rollup badges and PullChecksSection rendering', () => {
 })
 
 describe('diff extraction, discussion timeline, and review/comment rendering contracts', () => {
-  it('orders discussion timeline chronologically, skips empty COMMENTED wrappers, and extracts deduplicated review-thread diffs', () => {
+  it('orders discussion timeline chronologically, skips empty COMMENTED wrappers, and filters review threads', () => {
     const detail = makePullDetail({
       issueComments: [
         {
@@ -600,16 +607,67 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
     expect(summarizeReviewThreads([t1, t2, t3])).toEqual({ total: 3, unresolved: 2, resolved: 1 })
     expect(filterReviewThreads([t1, t2, t3], 'unresolved').map((t) => t.id)).toEqual(['t1', 't3'])
     expect(formatThreadLocation(t3)).toBe('src/b.ts:8')
-
-    const diffs = extractReviewThreadDiffs([t1, t2, t3])
-    expect(diffs).toHaveLength(2)
-    expect(diffs[0]).toMatchObject({ path: 'src/a.ts', additions: 2, deletions: 1 })
-    expect(diffs[0]?.hunks).toHaveLength(1)
-    expect(diffs[1]).toMatchObject({ path: 'src/b.ts', additions: 1, deletions: 0 })
   })
 
-  it('renders PullDiffSection across checkpoint ready, tooLarge, review-hunk fallback, and empty states', () => {
-    const detail = makePullDetail({ reviewThreads: [] })
+  it('keeps the discussion mounted on a failed refresh, suppresses files and drops denied data', () => {
+    const detail = makePullDetail()
+    const refetch = vi.fn()
+    function render(error: Error | null) {
+      queryResults.set('pullDetail', { data: detail, error, refetch })
+      const nodes: ElementNode[] = []
+      walkTree(PullDetailDrawer({ scope: 's', target: detail, close: vi.fn() }), (el) => nodes.push(el))
+      return nodes
+    }
+    for (const error of [new ApiError(503), new TypeError('offline'), new DOMException('', 'TimeoutError')]) {
+      const nodes = render(error)
+      expect(nodes.some((el) => el.props?.['data-slot'] === 'pull-review-form')).toBe(true)
+      expect(nodes.some((el) => el.props?.['data-slot'] === 'pull-diff-section')).toBe(false)
+      invokeHandler(
+        nodes.find((el) => el.type === Button && collectText(el) === '重试'),
+        'onClick',
+      )
+    }
+    expect(refetch).toHaveBeenCalledTimes(3)
+    expect(render(null).some((el) => el.props?.['data-slot'] === 'pull-diff-section')).toBe(true)
+    for (const status of [401, 403, 404, 409, 426]) {
+      const nodes = render(new ApiError(status))
+      expect(nodes.some((el) => el.type === SectionTabs)).toBe(false)
+      expect(nodes.find((el) => el.type === Modal)?.props?.title).not.toBe(detail.title)
+    }
+  })
+
+  it('isolates files by repository, PR and head and requests only the active PR', () => {
+    const details = [
+      makePullDetail(),
+      makePullDetail({ repo: 'other/repo', url: 'https://github.com/other/repo/pull/42' }),
+      makePullDetail({ number: 43, url: 'https://github.com/aspectly-labs/Mikka/pull/43' }),
+      makePullDetail({ headSha: 'c'.repeat(40) }),
+    ]
+    const fetchFiles = vi.spyOn(api, 'pullFiles').mockResolvedValue({
+      repository: 'other/repo',
+      number: 42,
+      url: 'https://github.com/other/repo/pull/42',
+      head: { ref: 'topic', sha: SHA },
+      base: { ref: 'main', sha: SHA },
+      moreFiles: false,
+      patchUnavailable: 0,
+      changes: { files: [], additions: 0, deletions: 0 },
+    })
+    const signal = new AbortController().signal
+    for (const detail of details) {
+      PullDiffSection({ scope: 's', detail, active: true })
+      queries.at(-1)?.queryFn?.({ signal })
+    }
+    expect(new Set(queries.map((q) => JSON.stringify(q.queryKey))).size).toBe(4)
+    expect(fetchFiles.mock.calls).toEqual(details.map((detail) => [detail.repo, detail.number, signal]))
+    PullDiffSection({ scope: 's', detail: makePullDetail(), active: false })
+    expect(queries.at(-1)?.enabled).toBe(false)
+    PullDiffSection({ scope: 's', detail: makePullDetail({ headSha: null }), active: true })
+    expect(queries.at(-1)?.enabled).toBe(false)
+  })
+
+  it('keeps partial PR files and suppresses stale patches on revision changes and errors', () => {
+    const detail = makePullDetail()
     const readyFile: ChangedFile = {
       path: 'packages/patterns/src/PullDetailDrawer.tsx',
       status: 'modified',
@@ -622,48 +680,48 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
         { kind: 'line', line: { kind: 'added', old: null, new: 1, text: 'next()' } },
       ],
     }
-    queryResults.set('threadChanges', {
-      data: { state: 'ready', changes: { files: [readyFile], additions: 2, deletions: 1 } },
-    })
-    const readyNodes: ElementNode[] = []
-    walkTree(PullDiffSection({ scope: 's', threadId: 't-1', detail, active: true }), (el) =>
-      readyNodes.push(el),
-    )
-    expect(
-      readyNodes.some(
-        (el) => el.props?.['data-slot'] === 'diff-viewer' && el.props?.['data-diff-source'] === 'checkpoint',
-      ),
-    ).toBe(true)
-    expect(readyNodes.find((el) => el.props?.['data-slot'] === 'pull-files-github-link')?.props?.href).toBe(
+    const data = {
+      head: { sha: SHA },
+      base: { ref: 'main' },
+      moreFiles: true,
+      patchUnavailable: 1,
+      changes: { files: [readyFile, { ...readyFile, path: 'large.csv', binary: true, blocks: [] }] },
+    }
+    function render(result: Record<string, unknown>, current = detail) {
+      queryResults.set('pullFiles', result)
+      const nodes: ElementNode[] = []
+      walkTree(PullDiffSection({ scope: 's', detail: current, active: true }), (el) => nodes.push(el))
+      return (slot: string) => nodes.find((el) => el.props?.['data-slot'] === slot)
+    }
+    const partial = render({ data })
+    expect(partial('diff-viewer')?.props?.['data-diff-source']).toBe('pull')
+    expect(partial('pull-files-github-link')?.props?.href).toBe(
       'https://github.com/aspectly-labs/Mikka/pull/42/files',
     )
-    expect(readyNodes.some((el) => el.type === 'img' && el.props?.['data-provider'] === 'github')).toBe(true)
-
-    queryResults.set('threadChanges', { data: { state: 'tooLarge' } })
-    const largeNodes: ElementNode[] = []
-    walkTree(PullDiffSection({ scope: 's', threadId: 't-1', detail, active: true }), (el) =>
-      largeNodes.push(el),
-    )
-    expect(
-      largeNodes.some(
-        (el) => el.props?.['data-slot'] === 'pull-diff-too-large' && el.props?.role === 'status',
-      ),
-    ).toBe(true)
-
-    queryResults.set('threadChanges', { data: { state: 'none' } })
-    const hunkNodes: ElementNode[] = []
-    walkTree(PullDiffSection({ scope: 's', threadId: 't-1', detail: makePullDetail(), active: true }), (el) =>
-      hunkNodes.push(el),
-    )
-    expect(
-      hunkNodes.some(
-        (el) => el.props?.['data-slot'] === 'diff-viewer' && el.props?.['data-diff-source'] === 'discussion',
-      ),
-    ).toBe(true)
-
-    const emptyNodes: ElementNode[] = []
-    walkTree(PullDiffSection({ scope: 's', detail, active: true }), (el) => emptyNodes.push(el))
-    expect(emptyNodes.some((el) => el.props?.['data-slot'] === 'pull-diff-empty')).toBe(true)
+    expect(partial('pull-diff-partial')?.props?.role).toBe('status')
+    expect(collectText(partial('diff-binary-notice'))).toContain('无法显示')
+    const capped = render({ data: { ...data, changes: { files: [] } } })
+    expect(capped('pull-diff-partial')).toBeDefined()
+    expect(capped('pull-diff-empty')).toBeUndefined()
+    const stale = render({ data: { ...data, head: { sha: 'b'.repeat(40) } } })
+    expect(stale('diff-viewer')).toBeUndefined()
+    expect(stale('pull-diff-stale')).toBeDefined()
+    expect(render({ data: { ...data, base: { ref: 'release' } } })('pull-diff-stale')).toBeDefined()
+    const refetch = vi.fn()
+    const failed = render({ error: new Error('denied'), data, refetch })
+    expect(failed('diff-viewer')).toBeUndefined()
+    expect(failed('pull-diff-empty')).toBeUndefined()
+    expect(failed('pull-files-github-link')).toBeDefined()
+    const buttons: ElementNode[] = []
+    walkTree(failed('pull-diff-section'), (el) => {
+      if (el.type === Button) buttons.push(el)
+    })
+    invokeHandler(buttons[0], 'onClick')
+    expect(refetch).toHaveBeenCalledOnce()
+    const noChanges = { data: { ...data, changes: { files: [] }, moreFiles: false, patchUnavailable: 0 } }
+    expect(render(noChanges)('pull-diff-stale')).toBeDefined()
+    const empty = render(noChanges, makePullDetail({ changedFiles: 0 }))
+    expect(empty('pull-diff-empty')).toBeDefined()
   })
 })
 
@@ -750,7 +808,6 @@ describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', 
     const drawerTree = PullDetailDrawer({
       scope: 'ws-1',
       target: { repo: detail.repo, number: detail.number, title: detail.title, url: detail.url },
-      threadId: 'thread-1',
       close: vi.fn(),
     })
     const nodes: ElementNode[] = []
@@ -816,7 +873,6 @@ describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', 
     const drawerTree = PullDetailDrawer({
       scope: 'ws-1',
       target: { repo: detail.repo, number: detail.number, title: detail.title, url: detail.url },
-      threadId: 'thread-1',
       close: vi.fn(),
     })
     const drawerNodes: ElementNode[] = []
@@ -824,6 +880,11 @@ describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', 
     const modal = drawerNodes.find((el) => el.type === Modal)
     expect(modal?.props?.side).toBe('right')
     expect(modal?.props?.title).toBe('Capy PR review drawer')
+    invokeHandler(
+      drawerNodes.find((el) => el.type === Button && el.props?.['aria-label'] === '刷新 PR 详情'),
+      'onClick',
+    )
+    expect(invalidatedKeys).toContainEqual(['ws-1', 'pullFiles', 'aspectly-labs/Mikka', 42])
 
     const mergeBtn = drawerNodes.find((el) => el.type === Button && collectText(el).includes('合并 PR'))
     const updateBtn = drawerNodes.find((el) => el.type === Button && collectText(el) === '更新分支')
@@ -929,7 +990,6 @@ describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', 
     const drawerTree = PullDetailDrawer({
       scope: 'ws-1',
       target: { repo: detail.repo, number: detail.number, title: detail.title, url: detail.url },
-      threadId: 'thread-1',
       close: vi.fn(),
     })
     const drawerNodes: ElementNode[] = []

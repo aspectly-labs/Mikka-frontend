@@ -37,7 +37,7 @@ export function DiffViewSection({
 }: {
   files: ParsedDiffFile[]
   diffView?: DiffView
-  source?: 'checkpoint' | 'discussion'
+  source?: 'checkpoint' | 'pull'
 }) {
   const baseLayout = useDiffView(diffView)
   const [localLayout, setLocalLayout] = useState<DiffView | null>(null)
