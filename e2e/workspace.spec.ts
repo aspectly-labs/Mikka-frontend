@@ -641,6 +641,8 @@ test('only a focused thread at the bottom acknowledges the observed run, preserv
   await log.hover()
   await page.mouse.wheel(0, -10_000)
   await expect(button(page, '回到底部')).toBeVisible()
+  await page.reload()
+  await expect(button(page, '回到底部')).toBeVisible()
   const focus = () =>
     page.evaluate(() => {
       Reflect.deleteProperty(document, 'hasFocus')
@@ -1231,7 +1233,7 @@ test('a draft entered offline needs an explicit send after reconnect', async ({ 
 
 for (const entry of ['new', 'thread', 'bot'] as const) {
   test(entry + ' keeps the failed message and retries only when clicked', async ({ page, context }) => {
-    await mockWorkspace(page)
+    const { actions } = await mockWorkspace(page)
     const sent: Request[] = []
     const isBot = entry === 'bot'
     await page.route(isBot ? '**/mikka/api/agents**' : '**/mikka/api/rpc', async (route) => {
@@ -1268,6 +1270,23 @@ for (const entry of ['new', 'thread', 'bot'] as const) {
     await expect(failure).toContainText('网络连接已断开')
     await expect(failure.locator('svg')).toBeVisible()
     await expect(input).toHaveValue('继续')
+    if (entry === 'thread') {
+      const switcher = button(page, '切换工作区')
+      const warning = page.getByText('请先处理当前工作区的草稿。')
+      await switcher.click()
+      await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+      await expect(warning).toBeVisible()
+      await switcher.click()
+      await page.getByRole('menuitem', { name: '创建工作区' }).click()
+      await page.getByLabel('工作区名称').fill('新工作区')
+      await expect(warning).toHaveCount(0)
+      await button(page, '创建').click()
+      await expect(warning).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(input).toHaveValue('继续')
+      expect(actions).not.toContain('workspace.switchWorkspace')
+      expect(actions).not.toContain('workspace.createWorkspace')
+    }
     const retry = failure.getByRole('button', { name: '重试', exact: true })
     await context.setOffline(true)
     await expect(retry).toBeDisabled()
@@ -6852,6 +6871,19 @@ test('stopping a Bot shows the saved reply and also marks empty stopped replies 
   await expect(button(page, '复制回复')).toHaveCount(1)
 })
 
+async function reloadEarlierPage(page: Page, log: Locator, earlier: Locator) {
+  await log.press('Home')
+  await expect(earlier).toBeInViewport()
+  const top = () => log.evaluate((node) => node.scrollTop)
+  await expect.poll(top).toBe(0)
+  await log.evaluate((node) => node.scrollTo({ top: 320, behavior: 'instant' }))
+  await expect.poll(top).toBe(320)
+  await expect(earlier).toBeInViewport()
+  await page.reload()
+  await expect(earlier).toBeInViewport()
+  await expect.poll(async () => Math.abs((await top()) - 320)).toBeLessThanOrEqual(2)
+}
+
 test('Bot citations use current task access without rewriting links or code', async ({ page }) => {
   const { sockets } = await mockWorkspace(page)
   const task = crypto.randomUUID()
@@ -6886,7 +6918,10 @@ test('Bot citations use current task access without rewriting links or code', as
     if (action === 'coordinator.coordinatorHistory') {
       const result = {
         sources: history,
-        items: [{ ...reply, from: 'event', position: 1, text: '', line: { ...line, issueId: archived } }],
+        items: [
+          { ...reply, from: 'coordinator', position: 0, text: '历史记录。'.repeat(700) },
+          { ...reply, from: 'event', position: 1, text: '', line: { ...line, issueId: archived } },
+        ],
       }
       return route.fulfill({ json: { version: 1, ok: true, result } })
     }
@@ -6941,6 +6976,7 @@ test('Bot citations use current task access without rewriting links or code', as
   await expect(older).toBeVisible()
   await expect(link).toBeVisible()
   await expect(log).toContainText('检查 发布清单 和 **生产检查**，线程不可用')
+  await reloadEarlierPage(page, log, log.getByText(/^历史记录。/).first())
 })
 
 test('failed thread retry clears 执行失败 on the same thread without duplicating work items and resets stale reply/stop errors on edit', async ({
@@ -11504,9 +11540,11 @@ test.describe('Paired device Eve', () => {
       const turns = Array.from({ length: 102 }, (_, index) =>
         eveTurn('Question ' + index, 'answer', 'Answer ' + index),
       )
-      Object.assign(turns[0], { modelLabel: 'early-model' })
+      Object.assign(turns[0], { modelLabel: 'early-model', response: 'Early reply. '.repeat(700).trim() })
       Object.assign(turns[101], { modelLabel: 'current-model' })
-      const initial = turns[2]
+      let unavailable = false
+      const readReceipts: { id: string; through: string; revision: number; unread: boolean }[] = []
+      let restoring = false
       const pending = deferred()
       const refreshing = deferred()
       const release = deferred()
@@ -11523,15 +11561,19 @@ test.describe('Paired device Eve', () => {
           return route.fulfill(
             ok({
               ...view,
+              readReceipts,
               foreman: { ...view.foreman, before: view.foreman.turns[0].id },
             }),
           )
         }
         if (action === 'agents.getOlderIssueThread') {
-          expect(args).toEqual([null, id, { turnId: initial.id }])
-          pending.resolve()
-          await release.promise
-          return route.fulfill(ok({ threadId: id, turns: turns.slice(0, 2), before: null }))
+          expect(args).toEqual([null, id, { turnId: turns.at(-100)!.id }])
+          if (unavailable) return route.fulfill({ status: 503 })
+          if (pageFirst || restoring) {
+            pending.resolve()
+            await release.promise
+          }
+          return route.fulfill(ok({ threadId: id, turns: turns.slice(0, -100), before: null }))
         }
         if (action !== 'agents.replyToThread') return route.fallback()
         expect(args[0].expectedTurnId).toBe(turns.at(-1)!.id)
@@ -11546,6 +11588,16 @@ test.describe('Paired device Eve', () => {
       await expect(messages.getByText('Question 2', { exact: true })).toBeVisible()
       await expect(first).toHaveCount(0)
       await older.press('Enter')
+      if (!pageFirst) {
+        await expect(messages.getByText(/^Early reply/).first()).toBeVisible()
+        await messages.hover()
+        await page.mouse.wheel(0, -100_000)
+        await expect.poll(() => messages.evaluate((node) => node.scrollTop)).toBe(0)
+        await expect(button(page, 'Scroll to bottom')).toBeVisible()
+        await expect(first).toBeInViewport()
+        restoring = true
+        await page.reload()
+      }
       await pending.promise
       await expect(older).toBeDisabled()
       await ui.send('Question 102')
@@ -11563,12 +11615,51 @@ test.describe('Paired device Eve', () => {
       await expect(first).toBeVisible()
       await expect(older).toHaveCount(0)
       await expect(messages.getByText(/^Question \d+$/)).toHaveText(turns.map((turn) => turn.message))
-      await expect(messages.getByText(/^Answer \d+$/)).toHaveText(turns.map((turn) => turn.response!))
+      await expect(messages.getByText(/^(Answer \d+$|Early reply)/)).toHaveText(
+        turns.map((turn) => turn.response!),
+      )
       await expect(messages.locator('[data-slot="message-footer"]').getByText(/-model$/)).toHaveText([
         'early-model',
         'current-model',
       ])
+      await expect(newest).toBeInViewport()
       ui.assertDeviceOnly()
+      if (pageFirst) {
+        const reads: Request[] = []
+        await page.route('**/api/conversations/read-state', (route) => {
+          reads.push(route.request())
+          return route.abort()
+        })
+        readReceipts.push({ id: directoryId, through: new Date().toISOString(), revision: 1, unread: true })
+        await reloadEarlierPage(page, messages, messages.getByText(/^Early reply/).first())
+        await expect(button(page, 'Scroll to bottom')).toBeVisible()
+        expect(reads).toHaveLength(0)
+
+        unavailable = true
+        await page.reload()
+        const error = messages.getByRole('alert')
+        await expect(error).toBeInViewport()
+        await page.reload()
+        await expect(error).toBeInViewport()
+        expect(reads).toHaveLength(0)
+        unavailable = false
+        await messages.press('Tab')
+        await expect(older).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect
+          .poll(() => messages.evaluate((node) => Math.abs(node.scrollTop - 320)))
+          .toBeLessThanOrEqual(2)
+        expect(reads).toHaveLength(0)
+
+        unavailable = true
+        await page.reload()
+        await expect(error).toBeInViewport()
+        await button(page, 'Scroll to bottom').click({ delay: 350 })
+        await expect.poll(() => reads.length).toBe(1)
+        await page.reload()
+        await expect(messages.getByText('Answer 102', { exact: true })).toBeInViewport()
+        await expect(error).toHaveCount(0)
+      }
     })
   }
 
@@ -11648,4 +11739,157 @@ test.describe('Paired device Eve', () => {
     expect(ui.preferences).toHaveLength(0)
     ui.assertDeviceOnly()
   })
+})
+
+test('switching back restores unsent text only to its original workspace without sending', async ({
+  page,
+}) => {
+  const { actions } = await mockWorkspace(page)
+  await page.goto('/?view=home')
+  const input = page.getByLabel('消息', { exact: true })
+  const switcher = button(page, '切换工作区')
+  await input.fill('Private bot note')
+  await input.blur()
+  await page.keyboard.press('c')
+  await expect(input).toHaveValue('')
+  await input.fill('Private task note')
+  const release = deferred()
+  await page.route('**/mikka/api/rpc', async (route) => {
+    if (route.request().postDataJSON().action === 'workspace.switchWorkspace') await release.promise
+    return route.fallback()
+  })
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(switcher).toBeDisabled()
+  await input.focus()
+  await expect(input).not.toBeFocused()
+  release.resolve()
+  await expect(switcher).toHaveAttribute('title', teamWorkspace.name)
+  await expect(page.getByText('Private task note')).toHaveCount(0)
+  await expect(input).toHaveValue('')
+  expect(
+    await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))),
+  ).toBe(true)
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /测试工作区/ }).click()
+  await expect(switcher).toHaveAttribute('title', workspace.name)
+  await expect(input).toHaveValue('Private bot note')
+  await button(page, 'Private task note').click()
+  await expect(input).toHaveValue('Private task note')
+  expect(
+    await page.evaluate(() => JSON.stringify([sessionStorage, localStorage, history.state])),
+  ).not.toContain('Private')
+  expect(actions.filter((action) => /startThread|replyToThread/.test(action))).toEqual([])
+  await switcher.click()
+  await page.getByRole('menuitem', { name: '创建工作区' }).click()
+  await page.getByLabel('工作区名称').fill('新工作区')
+  await button(page, '创建').click()
+  await expect.poll(() => actions).toContain('workspace.createWorkspace')
+})
+
+test('switching through an onboarding-gated workspace restores plain drafts, wipes on sign-out, and blocks failed sends', async ({
+  page,
+}) => {
+  const { actions } = await mockWorkspace(page)
+  const unset = { place: 'inherit', harness: 'inherit', provider: null, model: null, effort: null }
+  await page.route('**/mikka/api/factory/workers*', async (route) => {
+    if (new URL(route.request().url()).searchParams.get('workspaceId') !== teamWorkspace.id)
+      return route.fallback()
+    return route.fulfill({
+      json: {
+        workers: [
+          ['triager', 'Triager', 'classifier', 'triage'],
+          ['planner', 'Planner', 'analyst', 'spec'],
+          ['implementer', 'Implementer', 'implementer', 'implement'],
+          ['reviewer', 'Reviewer', 'reviewer', 'review'],
+        ].map(([workerId, name, capabilityRole, stage]) => ({
+          id: workerId,
+          name,
+          kind: 'builtin',
+          capabilityRole,
+          stageIds: [stage],
+          enabled: true,
+          conversationMode: workerId === 'implementer' ? 'persistent' : 'isolated',
+          routing: unset,
+        })),
+      },
+    })
+  })
+  const sent: Request[] = []
+  await page.route('**/mikka/api/agents**', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    sent.push(route.request())
+    return route.abort('internetdisconnected')
+  })
+  await page.goto('/?view=home')
+  const input = page.getByLabel('消息', { exact: true })
+  const switcher = button(page, '切换工作区')
+  await input.fill('Draft before onboarding gate')
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(page.getByRole('heading', { name: '设置 Worker' })).toBeVisible()
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /测试工作区/ }).click()
+  await expect(switcher).toHaveAttribute('title', workspace.name)
+  await expect(input).toHaveValue('Draft before onboarding gate')
+  expect(sent).toHaveLength(0)
+  expect(actions.filter((action) => /startThread|replyToThread/.test(action))).toEqual([])
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(page.getByRole('heading', { name: '设置 Worker' })).toBeVisible()
+  await switcher.click()
+  await page.getByRole('menuitem', { name: '退出登录' }).click()
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+  await page.getByLabel('邮箱').fill('test@example.test')
+  await button(page, '继续').click()
+  await page.getByLabel('密码').fill(crypto.randomUUID())
+  await button(page, '登录').click()
+  await expect(page.getByRole('heading', { name: '设置 Worker' })).toBeVisible()
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /测试工作区/ }).click()
+  await expect(switcher).toHaveAttribute('title', workspace.name)
+  await expect(input).toHaveValue('')
+  await input.fill('Unsent failed turn')
+  await button(page, '发送').click()
+  await expect(page.locator('[data-slot="send-failure"]')).toBeVisible()
+  const switchesBefore = actions.filter((action) => action === 'workspace.switchWorkspace').length
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(page.getByText('请先处理当前工作区的草稿。')).toBeVisible()
+  expect(actions.filter((action) => action === 'workspace.switchWorkspace')).toHaveLength(switchesBefore)
+  expect(sent).toHaveLength(1)
+  await expect(input).toHaveValue('Unsent failed turn')
+})
+
+test('reading a long thread resumes after Back and reload until returning to the live edge', async ({
+  page,
+}) => {
+  const errors: Error[] = []
+  page.on('pageerror', (error) => errors.push(error))
+  await mockWorkspace(page, true, undefined, { prompt: 'A long passage to read. '.repeat(450) })
+  await page.goto('/?view=thread%3A' + id)
+  await expect(page).toHaveTitle('Mikka')
+  const log = page.getByRole('region', { name: '线程消息' })
+  const top = () => log.evaluate((el) => el.scrollTop)
+  await expect.poll(top).toBeGreaterThan(500)
+  await log.hover()
+  await page.mouse.wheel(0, -10_000)
+  await expect.poll(top).toBe(0)
+  await page.mouse.wheel(0, 350)
+  await expect.poll(async () => Math.abs((await top()) - 350)).toBeLessThanOrEqual(2)
+  await page.locator('[data-slot="factory-rail"]').getByRole('button', { name: '设置' }).click()
+  await expect(log).toHaveCount(0)
+  await page.goBack()
+  await expect.poll(async () => Math.abs((await top()) - 350)).toBeLessThanOrEqual(2)
+  await page.reload()
+  await expect.poll(async () => Math.abs((await top()) - 350)).toBeLessThanOrEqual(2)
+  await log.focus()
+  await log.press('End')
+  await expect.poll(top).toBeGreaterThan(500)
+  await expect
+    .poll(() => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+    .toBeLessThan(2)
+  await page.reload()
+  await expect.poll(top).toBeGreaterThan(500)
+  expect(errors).toEqual([])
 })
