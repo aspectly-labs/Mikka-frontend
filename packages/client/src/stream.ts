@@ -1,31 +1,42 @@
 import type { ClientSession, SessionStreamEvent } from 'eve/client'
 import type { StructuredMention } from './composer-shared'
 import { ApiError } from './error'
-import type { Message } from './contracts'
-import { boundPayload, extractToolSummary, type MessagePart, type ToolCall } from './thread-messages'
+import type { Message, MessagePart, ToolCall } from './contracts'
+import { boundPayload, extractToolSummary } from './thread-messages'
 
-export type StreamSnapshot = { text: string; parts: MessagePart[] }
+export type StreamSnapshot = { streamId?: string; text: string; parts: MessagePart[] }
 export const EMPTY_STREAM: StreamSnapshot = { text: '', parts: [] }
 
-export function pendingTurn(items: Message[], submissionId: string, reply: string) {
-  const echo = items.findIndex((item) => item.from === 'person' && item.submissionId === submissionId)
-  if (echo < 0) return { items, showPerson: true, reply, echoed: false }
-  // Only the person message carries submissionId. Compare within this turn.
-  for (let index = echo + 1; index < items.length; index++) {
-    const item = items[index]
-    if (item.from === 'person') break
-    if (item.from !== 'coordinator' || !item.text) continue
-    if (item.text.startsWith(reply)) return { items, showPerson: false, reply: '', echoed: true }
-    if (reply.startsWith(item.text)) {
-      return {
-        items: items.with(index, { ...item, text: reply }),
-        showPerson: false,
-        reply: '',
-        echoed: true,
-      }
-    }
+type ChatRow = Message | (Omit<Message, 'position' | 'createdAt'> & { position?: never })
+
+export function pendingTurn(
+  items: Message[],
+  pending: Pick<Submission, 'id' | 'text' | 'image' | 'quote'>,
+  stream: StreamSnapshot,
+): { items: ChatRow[]; streaming: boolean } {
+  const { streamId, text, parts } = stream
+  const saved = streamId && items.find((item) => item.from === 'coordinator' && item.streamId === streamId)
+  if (saved) {
+    // Stop, corrections and redactions are authoritative. A prefix alone must not discard live parts.
+    if (saved.stopped || saved.artifacts?.length || !text.startsWith(saved.text) || !text)
+      return { items, streaming: false }
+    return { items: items.with(items.indexOf(saved), { ...saved, text, parts }), streaming: true }
   }
-  return { items, showPerson: false, reply, echoed: false }
+  const rows: ChatRow[] = [...items]
+  const echo = items.findIndex((item) => item.from === 'person' && item.submissionId === pending.id)
+  if (echo < 0)
+    rows.push({
+      from: 'person',
+      submissionId: pending.id,
+      text: pending.text,
+      ...(pending.quote ? { quote: pending.quote } : {}),
+      tools: [],
+      images: pending.image ? 1 : 0,
+    })
+  if (!parts.length) return { items: rows, streaming: false }
+  const next = echo < 0 ? -1 : items.findIndex((item, index) => index > echo && item.from === 'person')
+  rows.splice(next < 0 ? rows.length : next, 0, { from: 'coordinator', streamId, text, tools: [], parts })
+  return { items: rows, streaming: true }
 }
 
 export type Submission = {
@@ -261,6 +272,7 @@ export async function follow(
   render: (snapshot: StreamSnapshot) => void,
 ) {
   const state = createStreamState()
+  let turnId: string | undefined
   for await (const event of delivery.stream({ signal })) {
     signal.throwIfAborted()
     if (
@@ -269,6 +281,10 @@ export async function follow(
       ['failed', 'refused'].includes(event.data.outcome)
     )
       throw new ApiError(422)
-    if (applyStreamEvent(state, event)) render(snapshotStream(state))
+    if (event.type === 'delivery.consumed' && event.data.deliveryId === delivery.deliveryId)
+      turnId = event.data.turnId
+    if (!turnId || (event.scope?.turnId && event.scope.turnId !== turnId)) continue
+    if (applyStreamEvent(state, event))
+      render({ ...snapshotStream(state), streamId: `eve:${delivery.sessionId}:${turnId}` })
   }
 }

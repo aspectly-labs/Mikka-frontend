@@ -125,7 +125,17 @@ export function renderMessageParts(
 
 export type MessageItem = Pick<
   Message,
-  'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'quote' | 'pending' | 'stopped' | 'modelLabel'
+  | 'line'
+  | 'id'
+  | 'streamId'
+  | 'from'
+  | 'text'
+  | 'tools'
+  | 'images'
+  | 'quote'
+  | 'pending'
+  | 'stopped'
+  | 'modelLabel'
 > & {
   parts?: readonly MessagePart[]
   delivery?: ReportedDelivery
@@ -268,7 +278,7 @@ export function MessageRenderer({
 
   const toolItems = item.parts ? [] : normalizeToolCalls(item.tools)
   const parts: readonly MessagePart[] = item.parts ?? (item.text ? [{ type: 'text', text: item.text }] : [])
-  const keyPrefix = item.id ?? item.delivery?.turnRunId ?? 'msg'
+  const keyPrefix = item.streamId ?? item.id ?? item.delivery?.turnRunId ?? 'msg'
   const showFooter = Boolean(
     item.text || onRetry || linkUrl || onFork || onRestoreCheckpoint || item.modelLabel,
   )

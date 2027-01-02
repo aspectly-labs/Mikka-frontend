@@ -448,7 +448,11 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
       eventId: crypto.randomUUID(),
       status: 'todo',
     }
-    expect(occurrenceReceipt(event, 'runner')).toEqual({ title: 'DEV-44 · 巡检报告', view: null })
+    expect(occurrenceReceipt(event, 'runner')).toEqual({
+      title: 'DEV-44 · 巡检报告',
+      view: null,
+      taskId: event.id,
+    })
     expect(occurrenceStatusMeta('succeeded', thread)).toEqual({ label: '已交给工厂', tone: 'neutral' })
     expect(occurrenceStatusMeta('succeeded', event)).toEqual({ label: '已派发', tone: 'neutral' })
     expect(occurrenceStatusMeta('succeeded', { text: 'Reminder' })).toEqual({
