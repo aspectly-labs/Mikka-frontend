@@ -9,7 +9,6 @@
     "check": "tsc"
   },
   "dependencies": {
-    "eve": "1.9.0",
     "zod": "4.6.7",
     "@mikka/i18n": "workspace:*"
   },
