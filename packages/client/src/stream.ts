@@ -1,6 +1,6 @@
-import type { ClientSession, SessionStreamEvent } from 'eve/client'
 import type { StructuredMention } from './composer-shared'
 import { ApiError } from './error'
+import { createEveSession, type Delivery, type SessionStreamEvent } from './eve-stream'
 import type { Message, MessagePart, ToolCall } from './contracts'
 import { boundPayload, extractToolSummary } from './thread-messages'
 
@@ -51,13 +51,11 @@ export type Submission = {
   mentions?: StructuredMention[]
   image?: { data: string; mediaType: string }
 }
-type Created = Awaited<ReturnType<ClientSession['send']>>
 
-export async function send(input: Submission, signal: AbortSignal): Promise<Created> {
-  const { Client, ClientError } = await import('eve/client')
-  const client = new Client({ baseUrl: '/mikka/api/agents?botId=' + encodeURIComponent(input.botId) })
-  try {
-    const { delivery } = await client.sessions.create({
+export function send(input: Submission, signal: AbortSignal): Promise<Delivery> {
+  return createEveSession(
+    {
+      botId: input.botId,
       message: input.image
         ? [
             { type: 'text', text: input.text },
@@ -78,17 +76,9 @@ export async function send(input: Submission, signal: AbortSignal): Promise<Crea
         'Idempotency-Key': input.id,
         'X-Mikka-Api-Version': '1',
       },
-      signal,
-    })
-    return delivery
-  } catch (error) {
-    if (!ClientError.is(error)) throw error
-    throw new ApiError(
-      error.code === 'submissionConflict' ? 409 : error.status,
-      error.code,
-      error.headers['x-request-id'],
-    )
-  }
+    },
+    signal,
+  )
 }
 
 type TextEntry = { text: string; streaming: boolean }
@@ -267,7 +257,7 @@ export function snapshotStream(state: StreamState): StreamSnapshot {
 
 // Eve owns event ordering and resumption. Keep only the active delivery's visible parts.
 export async function follow(
-  delivery: Created,
+  delivery: Delivery,
   signal: AbortSignal,
   render: (snapshot: StreamSnapshot) => void,
 ) {

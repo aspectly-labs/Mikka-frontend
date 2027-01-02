@@ -60,7 +60,7 @@ function billingSource(code: string, body: unknown) {
   return billingRefusalCode(source ?? reason)
 }
 
-async function readFailure(response: Response) {
+export async function readFailure(response: Response) {
   const failure = await response.json().catch(() => null) // boundary-fallback: non-JSON HTTP error body
   const code =
     typeof failure?.error?.code === 'string'

@@ -1,6 +1,4 @@
-import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
-import { defineConfig, loadEnv, normalizePath, type PreviewServer, type ViteDevServer } from 'vite'
+import { defineConfig, loadEnv, type PreviewServer, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 import privateCatalogFs from '../../scripts/shadcnio/vite-fs.json' with { type: 'json' }
@@ -113,9 +111,6 @@ export default defineConfig(({ mode }) => {
       'Set MIKKA_API_ORIGIN to the isolated backend origin in apps/web/.env.workspace.local or the shell. See CONTRIBUTING.md.',
     )
   }
-  const clientManifest = resolve(import.meta.dirname, '../../packages/client/package.json')
-  const client = createRequire(clientManifest)
-  const eveRoot = normalizePath(dirname(client.resolve('eve/package.json'))) + '/'
   return {
     base,
     define: { __MIKKA_TURNSTILE_SITE_KEY__: JSON.stringify(siteKey) },
@@ -130,19 +125,6 @@ export default defineConfig(({ mode }) => {
             (id === 'remark-cjk-friendly' || id === 'remark-cjk-friendly-gfm-strikethrough')
           )
             return this.resolve(id + '/parseOnly', importer)
-        },
-      },
-      {
-        name: 'eve-client-imports',
-        enforce: 'pre',
-        resolveId(id, importer) {
-          // Session requests only use serializeOutputSchema, re-exported by the server tool validator.
-          if (id === '#tools/schema.js' && importer?.startsWith(eveRoot + 'dist/src/client/'))
-            return this.resolve('#tools/schema-emission.js', importer)
-          // Eve ships its own compiled Zod. Share the client's full ESM entry only at the same version.
-          if (id !== '#compiled/zod/index.js' || !importer?.startsWith(eveRoot)) return
-          if (client('eve/package.json').devDependencies?.zod === client('zod/package.json').version)
-            return this.resolve('zod', clientManifest)
         },
       },
       react(),
