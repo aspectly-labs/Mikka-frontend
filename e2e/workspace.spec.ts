@@ -2641,6 +2641,9 @@ test('Bot model menu accepts an unselected model and saves the chosen route', as
   await page.goto('/?view=home')
   const picker = page.getByRole('combobox', { name: '选择模型' })
   await expect(picker).toHaveText('未选择模型')
+  await expect(page.getByText('请选择模型后再发送。')).toBeVisible()
+  await expect(page.getByText('此 Bot 暂时无法发送消息')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '打开模型设置' })).toHaveCount(0)
   const draft = page.getByRole('textbox', { name: '消息', exact: true })
   await draft.fill('未发送的草稿')
   await expect(button(page, '发送')).toBeDisabled()
@@ -2648,7 +2651,13 @@ test('Bot model menu accepts an unselected model and saves the chosen route', as
   connect()
   await expect.poll(() => reads.length).toBe(2)
   await picker.click()
+  const recheck = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/mikka/api/rpc') &&
+      request.postDataJSON().action === 'coordinator.syncCoordinatorChat',
+  )
   await page.getByRole('option', { name: 'Test model · Test account' }).click()
+  await recheck
   await expect(picker).toHaveText('Test model · Test account')
   release()
   await reads[1]!.response()
@@ -9452,7 +9461,7 @@ test.describe('Paired device Eve', () => {
       }
       expect(actions).not.toContain('issues.createTaskOnly')
     }
-    return { input, model, visible, send, preferences, assertDeviceOnly, sockets }
+    return { input, model, visible, send, preferences, assertDeviceOnly, sockets, actions }
   }
 
   function expectTurn(request: Request, fields: object) {
@@ -11454,10 +11463,32 @@ test.describe('Paired device Eve', () => {
     ui.assertDeviceOnly(runId)
   })
 
+  test('an offline Bot keeps the selected device visible without offering a send shortcut', async ({
+    page,
+  }) => {
+    const ui = await pairedComposer(page, true)
+    await page.goto('/?view=home')
+    await ui.input.fill('Keep this draft.')
+    await ui.visible('Qwen-8B · Studio')
+    await expect(page.getByText(/Device unavailable/)).toHaveCount(1)
+    await expect(button(page, 'Send')).toBeDisabled()
+    await expect(button(page, 'Send')).not.toHaveAttribute('aria-keyshortcuts')
+    const hints = page.locator('[data-slot="composer-shortcut-hint"]')
+    await expect(hints).toContainText('New line')
+    await expect(hints).not.toContainText('Send')
+    await ui.input.press('Enter')
+    await expect(ui.input).toHaveValue('Keep this draft.')
+    await ui.input.press('Shift+Enter')
+    await expect(ui.input).toHaveValue('Keep this draft.\n')
+    expect(ui.actions).not.toContain('agents.startThread')
+    ui.assertDeviceOnly()
+  })
+
   test('an offline selection blocks sending until the user chooses an available device', async ({ page }) => {
     const ui = await pairedComposer(page, true)
     await page.goto('/?view=new')
-    await ui.visible('Device unavailable')
+    await ui.visible('Qwen-8B · Studio')
+    await expect(page.getByText(/Device unavailable/)).toBeVisible()
     await ui.input.fill('Keep this draft.')
     await expect(button(page, 'Send')).toBeDisabled()
     await ui.model.click()

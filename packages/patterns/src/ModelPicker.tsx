@@ -131,12 +131,19 @@ export function useForemanMenu(
   const selection = foremanSelection(models.data, changed ? null : choice, expectedUnavailableDeviceId)
   const loaded = models.isSuccess && models.fetchStatus === 'idle'
   const ready = loaded && selection.available
-  const notice = loaded && !selection.available && (!selection.local || selection.problem) && (
+  const hasChoice = selection.options.some(selection.canPick)
+  const issue = changed
+    ? 'The chat account changed. Choose an account to send this draft.'
+    : selection.problem
+  const prompt =
+    selection.local && (selection.device || !hasChoice)
+      ? 'Device unavailable. Check the connection.'
+      : hasChoice
+        ? 'Choose a model to send your message.'
+        : 'No models available.'
+  const notice = loaded && !selection.available && (
     <p role="status" className="text-sm text-muted-foreground">
-      {changed
-        ? t('The chat account changed. Choose an account to send this draft.')
-        : selection.problem && t(selection.problem)}{' '}
-      {!selection.local && <RecoveryAction action="models" />}
+      {t(issue ?? prompt)} {!selection.local && !hasChoice && <RecoveryAction action="models" />}
     </p>
   )
   return {
@@ -200,9 +207,7 @@ export function ForemanModelPicker({
       <ModelPicker
         label={
           selected
-            ? device && blocked(selected)
-              ? t('Device unavailable')
-              : label(selected)
+            ? label(selected)
             : menu.deviceChanged
               ? t('Choose model')
               : menu.problem
@@ -215,7 +220,7 @@ export function ForemanModelPicker({
           id: option.id,
           label: label(option),
           brand: option.route?.source === 'device' ? undefined : modelBrand(option),
-          disabled: blocked(option) || (selected?.id === option.id && blocked(selected)),
+          disabled: !menu.canPick(option),
         }))}
         disabled={locked || !options.length}
         change={(id) => {

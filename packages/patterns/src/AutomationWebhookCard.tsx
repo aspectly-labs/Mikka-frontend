@@ -81,7 +81,7 @@ function WebhookUrlPanel(p: { scope: string; workspace: string; item: Schedule; 
           )}
         </div>
       )}
-      {confirmRotate && (
+      {canManageKey && confirmRotate && (
         <div
           data-slot="webhook-rotate-confirm"
           role="region"
@@ -135,8 +135,12 @@ export function AutomationWebhookCard(p: {
           <Globe aria-hidden="true" />
           <span className="text-sm font-medium text-foreground">{t('Request received')}</span>
           {hasPersistedWebhook && item && (
-            <StatusPill tone={item.webhook_key_set ? 'success' : 'neutral'}>
-              {item.webhook_key_set ? t('URL active') : t('No URL yet')}
+            <StatusPill tone={item.webhook_key_set && item.status === 'active' ? 'success' : 'neutral'}>
+              {item.webhook_key_set
+                ? item.status === 'active'
+                  ? t('URL active')
+                  : t('URL configured')
+                : t('No URL yet')}
             </StatusPill>
           )}
         </div>
@@ -152,9 +156,7 @@ export function AutomationWebhookCard(p: {
           canManageKey={Boolean(p.canManageKey)}
         />
       ) : (
-        <p className="text-xs text-muted-foreground">
-          {item ? t('Save to generate URL') : t('URL generated after creating')}
-        </p>
+        <p className="text-xs text-muted-foreground">{t('Generate URL after saving')}</p>
       )}
       <div className="flex flex-col gap-2.5 border-t pt-3">
         <div className="flex items-center justify-between gap-3">

@@ -14,15 +14,10 @@ import { ConfirmActionModal, Notice } from '../controls'
 import { WorkerMark } from '../WorkerMark'
 import { workerRoleLabel } from '../workerMeta'
 import { dispatchRoles } from '../WorkerSetup'
+import { StageWorkerSettings } from './StageWorkerSettings'
 import { WorkerSkills } from './WorkerSkills'
 import { WorkerMarkFields } from './WorkerMarkFields'
-import {
-  editableRoute,
-  StageWorkerSettings,
-  useWorkerRouting,
-  type OpenSettings,
-  type RoutingDraft,
-} from './WorkerRoutingFields'
+import { editableRoute, useWorkerRouting, type OpenSettings, type RoutingDraft } from './WorkerRoutingFields'
 import { Field, PickerField, useAction } from './shared'
 
 export type WorkerDraft = {
@@ -292,43 +287,45 @@ function CustomWorkerEditor({
   const busy = save.isPending || archive.isPending
 
   return (
-    <form
-      data-slot="worker-editor"
-      className="flex flex-col gap-4 rounded-xl border bg-card p-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (!routing.assignment || !draft.name.trim() || busy) return
-        save.mutate(routing.assignment, { onSuccess: onDone })
-      }}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
-        <h3 className="font-semibold">{worker ? t('Configure') + ' · ' + worker.name : t('New worker')}</h3>
-        <Button onClick={onDone}>{t('Collapse')}</Button>
-      </div>
-      <div inert={busy} className="flex min-w-0 flex-col gap-4">
-        <WorkerFormFields worker={worker} draft={draft} onUpdate={update} />
-        {routing.fields}
-        <WorkerSkills
-          scope={scope}
-          workspaceId={workspaceId}
-          selected={draft.skills ?? []}
-          change={(skills) => update({ skills })}
-        />
-      </div>
-      <Notice error={save.error} />
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-        <div>
-          {worker && (
-            <Button variant="outline" disabled={busy} onClick={() => setConfirmArchive(true)}>
-              <Archive aria-hidden="true" />
-              {t('Archive worker')}
-            </Button>
-          )}
+    <>
+      <form
+        data-slot="worker-editor"
+        className="flex flex-col gap-4 rounded-xl border bg-card p-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!routing.assignment || !draft.name.trim() || busy) return
+          save.mutate(routing.assignment, { onSuccess: onDone })
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
+          <h3 className="font-semibold">{worker ? t('Configure') + ' · ' + worker.name : t('New worker')}</h3>
+          <Button onClick={onDone}>{t('Collapse')}</Button>
         </div>
-        <Button type="submit" variant="primary" disabled={!routing.assignment || busy}>
-          {save.isPending ? t('Saving…') : t('Save')}
-        </Button>
-      </div>
+        <div inert={busy} className="flex min-w-0 flex-col gap-4">
+          <WorkerFormFields worker={worker} draft={draft} onUpdate={update} />
+          {routing.fields}
+          <WorkerSkills
+            scope={scope}
+            workspaceId={workspaceId}
+            selected={draft.skills ?? []}
+            change={(skills) => update({ skills })}
+          />
+        </div>
+        <Notice error={save.error} />
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <div>
+            {worker && (
+              <Button variant="outline" disabled={busy} onClick={() => setConfirmArchive(true)}>
+                <Archive aria-hidden="true" />
+                {t('Archive worker')}
+              </Button>
+            )}
+          </div>
+          <Button type="submit" variant="primary" disabled={!routing.assignment || busy}>
+            {save.isPending ? t('Saving…') : t('Save')}
+          </Button>
+        </div>
+      </form>
       {confirmArchive && worker && (
         <ConfirmActionModal
           slot="worker-archive-confirm"
@@ -345,7 +342,7 @@ function CustomWorkerEditor({
           onConfirm={() => archive.mutate(undefined, { onSuccess: onDone })}
         />
       )}
-    </form>
+    </>
   )
 }
 
