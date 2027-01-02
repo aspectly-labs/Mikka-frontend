@@ -36,7 +36,7 @@ export function useFactoryMutation<Input, Result>(
   const write = useMutation({ ...options, mutationKey, networkMode: 'always' })
   return {
     ...write,
-    pending,
+    pending: pending || write.isPending,
     mutate(input: Input) {
       if (!client.isMutating({ mutationKey })) write.mutate(input)
     },

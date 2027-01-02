@@ -12,7 +12,7 @@ import {
   snapshotStream,
   type StreamSnapshot,
 } from './stream'
-import { chatPoll, message, modelMenu, switcher } from './contracts'
+import { chatPoll, environments, message, modelMenu, switcher } from './contracts'
 
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN')
@@ -950,5 +950,39 @@ describe('Stripe client contract', () => {
       'zh-CN',
       'en',
     ])
+  })
+
+  it('parses environments with optional configuredRepositoryKeys and rejects whitespace-only keys', () => {
+    const id = crypto.randomUUID()
+    const parsed = environments.parse({
+      environments: [
+        {
+          id,
+          name: 'Team',
+          repositoryKeys: [' v2/github.com/org/core '],
+          configuredRepositoryKeys: ['v2/github.com/org/core', ' v2/github.com/org/web '],
+        },
+        {
+          id: crypto.randomUUID(),
+          name: 'Legacy',
+          repositoryKeys: ['v2/github.com/org/core'],
+        },
+      ],
+    })
+    expect(parsed.environments[0]).toEqual({
+      id,
+      name: 'Team',
+      repositoryKeys: ['v2/github.com/org/core'],
+      configuredRepositoryKeys: ['v2/github.com/org/core', 'v2/github.com/org/web'],
+    })
+    expect(parsed.environments[1].configuredRepositoryKeys).toBeUndefined()
+    expect(() =>
+      environments.parse({ environments: [{ id, name: 'Bad', repositoryKeys: ['   '] }] }),
+    ).toThrow()
+    expect(() =>
+      environments.parse({
+        environments: [{ id, name: 'Bad', repositoryKeys: [], configuredRepositoryKeys: ['   '] }],
+      }),
+    ).toThrow()
   })
 })

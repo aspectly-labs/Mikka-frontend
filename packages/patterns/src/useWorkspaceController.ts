@@ -1,24 +1,18 @@
+import { draftTabs, needsCurrentWorkspace } from './workspaceDrafts'
+import type { Drafts, SetDrafts } from './workspaceDrafts'
 import { isDraft, workspaceRoute, useTabLocations } from './workspaceRoutes'
 import { useWorkspaceData, useWorkspaceTarget } from './useWorkspaceData'
 import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
-import {
-  api,
-  markSamlLogoutPending,
-  serverLink,
-  type Account,
-  type Bot,
-  type Connection,
-} from '@mikka/client'
+import { api, serverLink, type Account, type Bot, type Connection } from '@mikka/client'
 import type { Draft } from './Composer'
 import {
   linkedResource,
   openView,
   useDirectory,
-  useIntentKey,
   useMedia,
   useReportZone,
   type PersonalPreferencesController,
@@ -30,7 +24,7 @@ import {
   projectWorkspaceTabs,
   resolveDefaultView,
   readStorage,
-  resolveViewTitle,
+  resolveTabLabels,
   useSidebarPreference,
   useWorkspaceShortcuts,
   validView,
@@ -38,13 +32,11 @@ import {
   writeStorage,
 } from './desktopMenuCommands'
 import { useWorkspaceLiveSync } from './liveInvalidation'
-import { clearLocalShortcuts } from './usePersonalPreferences'
+import { useWorkspaceSession } from './useWorkspaceSession'
 import { useWorkspaceWorkAreas } from './WorkspaceWorkAreas'
 import type { PaneCommandHandlers } from './workAreaModel'
 import type { useScheduleActions } from './schedule'
 
-export type Drafts = Record<string, Draft>
-export type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 export type ScheduleActions = ReturnType<typeof useScheduleActions>
 type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'factoryName' | 'environment' | 'nav' | 'palette'
 
@@ -53,7 +45,7 @@ export const SEED_DRAFT: Draft = { text: '' }
 export function useWorkspaceTabs(scope: string, workspace: string, drafts: Drafts) {
   const { t } = useTranslation('shell')
   const [storedFactory] = useState(() => readStorage(scope + ':factory'))
-  const [groups, setGroups] = useState<Record<string, { order: string[]; closed: string[] }>>({})
+  const [groups, setGroups] = useState(() => draftTabs(drafts))
   const pathname = useLocation({ select: (l) => l.pathname })
   const search = useSearch({ strict: false }) as Record<string, unknown> & { section?: string }
   const bots = useQuery<Bot[]>({
@@ -165,66 +157,6 @@ export function useWorkspaceTabs(scope: string, workspace: string, drafts: Draft
 
 export type TabState = ReturnType<typeof useWorkspaceTabs>
 
-export function useWorkspaceSession(
-  client: QueryClient,
-  {
-    close,
-    stayOnPage,
-    logoutForm,
-  }: { close?: () => void; stayOnPage?: boolean; logoutForm?: RefObject<HTMLFormElement | null> } = {},
-) {
-  const navigate = useNavigate()
-  const router = useRouter()
-  const intents = useIntentKey()
-  const refresh = async (sameAccount: boolean) => {
-    close?.()
-    await client.cancelQueries()
-    client.setQueryData(['account'], null)
-    // Clearing the old workspace retires its cache. A workspace move is still pending, not a sign-out.
-    if (sameAccount)
-      client
-        .getQueryCache()
-        .find({ queryKey: ['account'] })
-        ?.reset()
-    if (!stayOnPage) await navigate({ to: '/', search: { view: undefined }, replace: true })
-    await client.resetQueries({ queryKey: ['account'] })
-  }
-  return useMutation({
-    mutationFn: async (target?: { id: string; accountId?: string } | { name: string; key: string }) => {
-      if (target && 'name' in target) await api.createWorkspace(target.name, target.key)
-      else if (target)
-        await api.switchWorkspace(
-          target.id,
-          target.accountId,
-          intents.keyFor('switch:' + target.accountId + ':' + target.id),
-        )
-      else return api.signOut(intents.keyFor('signOut'), router.basepath)
-    },
-    onSuccess: (step, target) => {
-      // A sign-out can finish after the transport already switched profiles.
-      const currentAccount = client.getQueryData<Account>(['account'])
-      if (!currentAccount) return
-      if (target && 'id' in target) intents.clear('switch:' + target.accountId + ':' + target.id)
-      else if (!target) {
-        intents.clear('signOut')
-        clearLocalShortcuts(currentAccount.currentAccountId)
-      }
-      if (step?.url) return location.replace(step.url)
-      if (step?.action) {
-        const form = logoutForm?.current
-        if (form) {
-          markSamlLogoutPending()
-          form.action = step.action
-          form.submit()
-        }
-        return
-      }
-      const owner = target && 'id' in target ? target.accountId : undefined
-      return refresh(!!target && (!owner || owner === currentAccount.currentAccountId))
-    },
-  })
-}
-
 type WorkspaceControllerArgs = {
   scope: string
   account: Account
@@ -286,7 +218,7 @@ function useWorkspaceActions(
         isDraft(tab) &&
         (drafts[tab]?.factoryId ?? null) === (factory?.id ?? null) &&
         !drafts[tab]?.text &&
-        !drafts[tab]?.pendingStart,
+        !needsCurrentWorkspace(drafts[tab] ?? SEED_DRAFT),
     )
     if (draft) return void selectTab(draft)
     const view = 'new:' + crypto.randomUUID()
@@ -357,7 +289,7 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
 
   const logoutForm = useRef<HTMLFormElement>(null)
   const paneCommands = useRef<PaneCommandHandlers>({})
-  const session = useWorkspaceSession(client, { close, logoutForm })
+  const session = useWorkspaceSession(client, drafts, { close, logoutForm })
   const { menuContext, ...actionHandlers } = useWorkspaceActions(
     tabState,
     drafts,
@@ -382,8 +314,7 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
     setWorkspaceIntentKey(crypto.randomUUID())
     setModal('workspace')
   }
-  const title = (view: string) =>
-    resolveViewTitle(view, drafts, data.homeFactory, data.factories, scope, client)
+  const tabLabels = resolveTabLabels(tabs, drafts, data.homeFactory, data.factories, scope, client)
   const runMenu = (command: Parameters<typeof dispatchDesktopMenuCommand>[0]) =>
     dispatchDesktopMenuCommand(command, menuContext)
   const invoke = (fn?: () => void) => (fn ? (fn(), true) : false)
@@ -443,7 +374,7 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
     toggleDiffView,
     runMenu,
     openCreateWorkspace,
-    title,
+    tabLabels,
   }
 }
 

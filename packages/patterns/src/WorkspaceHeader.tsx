@@ -10,7 +10,8 @@ import { CommandPalette } from './CommandPalette'
 import { ConversationPanes } from './ConversationPanes'
 import { CreateResource, Notice, type PersonalPreferencesController } from './controls'
 import { ThreadScreen } from './ThreadScreen'
-import { SEED_DRAFT, type Drafts, type TabState, type WorkspaceController } from './useWorkspaceController'
+import { SEED_DRAFT, type TabState, type WorkspaceController } from './useWorkspaceController'
+import type { Drafts } from './workspaceDrafts'
 import { SidebarToggle } from './SidebarHeader'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { isWorkAreaAccessDenied } from './workAreaModel'
@@ -122,18 +123,18 @@ export function WorkspaceHeader({
   ctrl: WorkspaceController
   trailing?: ReactNode
 }) {
-  const { tabs, active, recent, replace } = ctrl
+  const { active, recent, replace } = ctrl
   return (
     <>
       <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center gap-1.5 px-2">
         {(ctrl.narrow || !ctrl.sidebar) && <SidebarToggle ctrl={ctrl} />}
         <WorkspaceTabBar
           active={active}
-          tabs={tabs}
           replace={replace}
           recent={recent}
           select={(view) => void ctrl.selectTab(view)}
-          title={ctrl.title}
+          labels={ctrl.tabLabels}
+          factories={ctrl.factories}
         />
         {trailing}
       </header>
@@ -185,7 +186,7 @@ function WorkspacePaletteModal({
       workspace={ctrl.workspace}
       scope={scope}
       bots={ctrl.factories}
-      tabs={ctrl.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
+      tabs={ctrl.tabLabels}
       shortcuts={ctrl.shortcuts}
       dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
       diffView={preferences.diffView}

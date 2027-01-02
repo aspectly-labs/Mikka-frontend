@@ -55,6 +55,7 @@ export type Draft = ComposerExtras & {
   modelChoice?: ModelChoice
   modelChoiceScope?: string
   repositoryKey?: string
+  repositoryKeys?: string[]
   pendingStart?: ThreadStart
   createdThreadId?: string
 }

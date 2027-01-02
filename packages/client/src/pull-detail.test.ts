@@ -197,11 +197,15 @@ describe('pull-detail Zod schemas', () => {
   it('parses a complete PullDetail payload and scrubs unsafe nested URLs to null', () => {
     const parsed = pullDetail.parse({
       ...samplePullDetail,
+      baseSha: 'b'.repeat(40),
       authorAvatar: JS_URL,
       checkRuns: [{ ...samplePullDetail.checkRuns[0], url: JS_URL }],
       issueComments: [{ ...sampleIssueComment, url: 'data:text/html,boom' }],
     })
     expect(parsed.repo).toBe('aspectly-labs/Mikka')
+    expect(parsed.baseSha).toBe('b'.repeat(40))
+    expect(pullDetail.parse({ ...samplePullDetail, baseSha: null }).baseSha).toBeNull()
+    expect(pullDetail.parse(samplePullDetail).baseSha).toBeUndefined()
     expect(parsed.authorAvatar).toBeNull()
     expect(parsed.checkRuns[0]?.url).toBeNull()
     expect(parsed.issueComments?.[0]?.url).toBeNull()
@@ -246,6 +250,50 @@ describe('pullDetailApi transport & Stripe contract', () => {
     expect(calls[0]?.method).toBe('GET')
     expect(calls[0]?.headers['X-Mikka-Api-Version']).toBe('1')
     expect(pullDetailApi.pullDetail).toBe(api.pullDetail)
+    await expect(api.pullDetail('other/repo', 42)).rejects.toThrow()
+    await expect(api.pullDetail('aspectly-labs/Mikka', 43)).rejects.toThrow()
+  })
+
+  it('loads the requested PR files, including capped responses, and rejects unrelated results', async () => {
+    const files = {
+      repository: samplePullDetail.repo,
+      number: 42,
+      url: samplePullDetail.url,
+      base: { ref: 'main', sha: 'b'.repeat(40) },
+      head: { ref: 'topic', sha: SAMPLE_SHA },
+      changes: { files: [], additions: 0, deletions: 0 },
+      moreFiles: true,
+      patchUnavailable: 0,
+    }
+    const fetchFiles = vi.fn().mockResolvedValueOnce(Response.json(files))
+    vi.stubGlobal('fetch', fetchFiles)
+    await expect(api.pullFiles('aspectly-labs/mikka', 42)).resolves.toMatchObject(files)
+    expect(fetchFiles).toHaveBeenCalledWith(
+      '/mikka/api/integrations/github/repositories/pulls/files?repo=aspectly-labs%2Fmikka&number=42',
+      expect.objectContaining({
+        method: 'GET',
+        headers: expect.objectContaining({ 'X-Mikka-Api-Version': '1' }),
+      }),
+    )
+    for (const mismatch of [
+      { number: 43 },
+      { repository: 'other/repo' },
+      { url: 'https://github.com/other/repo/pull/42' },
+      { head: { ref: 'topic', sha: 'bad' } },
+    ]) {
+      fetchFiles.mockResolvedValueOnce(Response.json({ ...files, ...mismatch }))
+      await expect(api.pullFiles(files.repository, 42)).rejects.toThrow()
+    }
+    fetchFiles.mockResolvedValueOnce(
+      Response.json(
+        { error: 'githubRepositoryForbidden' },
+        { status: 403, headers: { 'X-Request-Id': 'denied' } },
+      ),
+    )
+    await expect(api.pullFiles(files.repository, 42)).rejects.toMatchObject({
+      status: 403,
+      requestId: 'denied',
+    })
   })
 
   it('forwards retry-stable Idempotency-Key on all PR mutations and handles 409/403/404 typed results', async () => {

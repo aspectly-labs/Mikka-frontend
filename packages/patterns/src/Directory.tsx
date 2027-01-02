@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { Bot, UserWorkStatus } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { GitPullRequest, X } from 'lucide-react'
+import { threadContexts } from './directoryProjection'
 import { DirectoryRow, type PullFilter, type PullState } from './DirectoryRow'
 import { pullStateLabels, workStatusLabels } from './SidebarHeader'
 import { useDirectoryMutation } from './NavigationSidebar'
@@ -276,6 +277,7 @@ export function Directory({
   const { query: list, rows } = useDirectory(scope, view.filters, ready)
   const visibleRows =
     view.statusFilter !== 'all' ? rows.filter((item) => item.workStatus === view.statusFilter) : rows
+  const contexts = threadContexts(visibleRows, bots)
   const botNames = useMemo(() => new Map(bots?.map((b) => [b.id, b.name])), [bots])
 
   return (
@@ -337,6 +339,7 @@ export function Directory({
               <DirectoryRow
                 key={item.directoryId}
                 item={item}
+                context={contexts.get(item.threadId)}
                 pulls={view.pullsOnly}
                 pullFilter={view.pullFilter}
                 botName={!activeFactory && item.botId ? botNames.get(item.botId) : undefined}

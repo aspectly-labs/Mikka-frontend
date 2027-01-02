@@ -125,7 +125,7 @@ import { SpecificationPreview } from './FactoryHandoffCards'
 import NativeQuestions from './NativeQuestions'
 import { WorkerStepPane } from './WorkerStepPane'
 import { useInspectorState } from './ConversationPanes'
-import { ThreadGitSummaryStrip } from './InspectorFilesTab'
+import { InspectorFilesTab, ThreadGitSummaryStrip } from './InspectorFilesTab'
 import {
   clearLocalShortcuts,
   findShortcutConflict,
@@ -215,6 +215,123 @@ beforeEach(async () => {
 afterAll(async () => {
   resetHooks()
   await i18n.changeLanguage('en')
+})
+
+describe('Thread file reports', () => {
+  function filesTab(
+    data: Parameters<typeof InspectorFilesTab>[0]['data'],
+    working = false,
+    onSelectFile = vi.fn(),
+  ) {
+    return renderRoot(() =>
+      InspectorFilesTab({
+        scope: 'scope',
+        owned: true,
+        latestRunId: 'r1',
+        active: true,
+        working,
+        data,
+        error: null,
+        isPending: false,
+        isFetching: false,
+        refetch: vi.fn(),
+        onSelectFile,
+        onSelectArtifact: vi.fn(),
+      }),
+    )
+  }
+
+  it('keeps same-path files distinct with real statuses and never invokes primary file reader', () => {
+    const onSelectFile = vi.fn()
+    const files = [
+      { repositoryKey: 'v2/github.com/org/first', path: 'docs/README.md', status: 'added' as const },
+      { repositoryKey: 'v2/github.com/org/second', path: 'docs/README.md', status: 'deleted' as const },
+      { repositoryKey: 'v2/github.com/org/first', path: 'draft.txt', status: 'untracked' as const },
+      { repositoryKey: 'v2/github.com/org/second', path: 'renamed.ts', status: 'renamed' as const },
+    ]
+    const tree = filesTab({ source: 'report', files }, false, onSelectFile)
+    const rows = findAll(tree, (el) => el.type === 'li')
+    expect(rows.map(collectText)).toEqual([
+      expect.stringContaining('org/first'),
+      expect.stringContaining('org/second'),
+      expect.stringContaining('org/first'),
+      expect.stringContaining('org/second'),
+    ])
+    const badges = findAll(tree, (el) => el.props?.['data-status'] !== undefined)
+    expect(badges.map((el) => [el.props?.['data-status'], collectText(el)])).toEqual([
+      ['added', 'Added'],
+      ['deleted', 'Deleted'],
+      ['untracked', 'Untracked'],
+      ['renamed', 'Renamed'],
+    ])
+    for (const row of rows) {
+      expect(findAll(row, (el) => !!el.props?.onClick)).toHaveLength(0)
+    }
+    expect(onSelectFile).not.toHaveBeenCalled()
+  })
+
+  it('renders partial unavailable repositories above still-rendered available files', async () => {
+    const onSelectFile = vi.fn()
+    const tree = filesTab(
+      {
+        source: 'report',
+        files: [
+          { repositoryKey: 'v2/github.com/org/first', path: 'src/app.ts', status: 'added' },
+          { repositoryKey: 'v2/github.com/org/first', path: 'old.ts', status: 'deleted' },
+        ],
+        unavailable: ['v2/github.com/org/second', 'v2/github.com/org/third'],
+      },
+      false,
+      onSelectFile,
+    )
+    const slots = findAll(
+      tree,
+      (el) =>
+        el.props?.['data-slot'] === 'thread-files-unavailable' ||
+        el.props?.['data-slot'] === 'thread-files-list',
+    )
+    expect(slots.map((el) => el.props?.['data-slot'])).toEqual([
+      'thread-files-unavailable',
+      'thread-files-list',
+    ])
+    expect(collectText(slots[0])).toContain('Some repositories unavailable')
+    expect(collectText(slots[0])).toContain('org/second, org/third')
+    expect(collectText(slots[1])).toContain('src/app.ts')
+    expect(collectText(slots[1])).toContain('old.ts')
+    expect(findAll(slots[1], (el) => !!el.props?.onClick)).toHaveLength(0)
+    expect(onSelectFile).not.toHaveBeenCalled()
+
+    const emptyWithUnavailable = filesTab(
+      { source: 'report', files: [], unavailable: ['v2/github.com/org/broken'] },
+      true,
+    )
+    const text = collectText(emptyWithUnavailable)
+    expect(text).toContain('Some repositories unavailable')
+    expect(text).toContain('org/broken')
+    expect(text).not.toContain('No changed files in this thread')
+
+    await i18n.changeLanguage('zh-CN')
+    try {
+      expect(
+        collectText(filesTab({ source: 'report', files: [], unavailable: ['v2/github.com/org/broken'] })),
+      ).toContain('部分仓库暂时无法读取')
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+
+  it('keeps unqualified report files selectable in the primary checkout', () => {
+    const tree = filesTab({ source: 'report', files: [{ path: 'README.md', status: 'modified' }] })
+    const buttons = findAll(tree, (el) => el.type === 'mock-button' && el.props?.title === 'README.md')
+    expect(buttons[0]?.props?.onClick).toBeTypeOf('function')
+  })
+
+  it('distinguishes unavailable and unfinished reports from completed empty reports', () => {
+    expect(collectText(filesTab(null))).toContain('File list unavailable')
+    const empty = { source: 'report' as const, files: [] }
+    expect(collectText(filesTab(empty, true))).toContain('File list unavailable')
+    expect(collectText(filesTab(empty))).toContain('No changed files in this thread')
+  })
 })
 
 describe('Slice 1A: ThreadPlanChecklist', () => {

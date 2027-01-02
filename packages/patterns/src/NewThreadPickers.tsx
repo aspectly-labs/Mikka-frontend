@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Account, Bot, Environment } from '@mikka/client'
-import { Button, Picker } from '@mikka/ui'
+import { Button, DropdownMenu, Picker } from '@mikka/ui'
 import { ChevronDown, GitPullRequest } from 'lucide-react'
 import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import type { Draft } from './Composer'
@@ -57,6 +57,133 @@ function DeliveryPicker({ draft, change, locked, repositories }: Selection & { r
   )
 }
 
+export function threadRepositories(draft: Draft, env?: Environment) {
+  const defaults = [...new Set(env?.repositoryKeys.map((key) => key.toLowerCase()))]
+  const configurable = env?.configuredRepositoryKeys !== undefined
+  const repositories = configurable
+    ? [...new Set(env.configuredRepositoryKeys!.map((key) => key.toLowerCase()))]
+    : defaults
+  const selected = configurable ? (draft.repositoryKeys ?? defaults) : defaults
+  const canClear = configurable && defaults.length === 0
+  const repositoryKey = draft.repositoryKey
+  const repoMissing =
+    (configurable && !canClear && !selected.length) ||
+    selected.some((key) => !repositories.includes(key)) ||
+    (!!repositoryKey && !selected.includes(repositoryKey))
+  return { repositories, selected, repositoryKey, repoMissing, canClear, configurable }
+}
+
+export function toggleNeedsSpecPatch(
+  draft: Pick<Draft, 'needsSpec' | 'repositoryKey'>,
+  selected: readonly string[],
+) {
+  const needsSpec = draft.needsSpec ? undefined : true
+  return {
+    needsSpec,
+    repositoryKey: draft.repositoryKey ?? (needsSpec && selected.length === 1 ? selected[0] : undefined),
+  }
+}
+
+function RepositoryPicker({
+  draft,
+  change,
+  locked,
+  selection,
+}: Selection & { selection: ReturnType<typeof threadRepositories> }) {
+  const { t } = useTranslation('threads')
+  const { repositories, selected, repositoryKey, repoMissing, configurable } = selection
+  const required = draft.delivery || draft.needsSpec
+  if (repoMissing)
+    return (
+      <Button
+        disabled={locked}
+        onClick={() => change({ repositoryKeys: undefined, repositoryKey: undefined })}
+      >
+        {t('Reset repositories')}
+      </Button>
+    )
+  const primaryOptions = [
+    ...(!required ? [{ id: 'default', label: t('Default repository') }] : []),
+    ...selected.map((id) => ({ id, label: formatRepositoryLabel(id) })),
+  ]
+  function choosePrimary(id: string) {
+    change({ repositoryKey: id === 'default' ? undefined : id })
+  }
+  const primary = repositoryKey ?? (required ? '' : 'default')
+  const label =
+    selected.length === 1
+      ? formatRepositoryLabel(selected[0])
+      : t('{{count, number}} repositories', { count: selected.length })
+  if (!configurable || !repositories.length || (repositories.length === 1 && !selection.canClear))
+    return (
+      <Picker
+        label={t('Repository')}
+        value={primary}
+        disabled={locked || !repositories.length}
+        items={primaryOptions}
+        change={choosePrimary}
+      >
+        <span className="truncate">
+          {!repositories.length
+            ? t('Repository unavailable')
+            : required && !repositoryKey
+              ? t('Repository')
+              : repositoryKey
+                ? formatRepositoryLabel(repositoryKey)
+                : configurable
+                  ? label
+                  : t('Default repository')}
+        </span>
+        <ChevronDown />
+      </Picker>
+    )
+  return (
+    <DropdownMenu
+      label={t('Repository') + ' · ' + label}
+      align="end"
+      variant="outline"
+      disabled={locked}
+      items={[
+        {
+          kind: 'submenu',
+          id: 'primary',
+          disabled: !selected.length,
+          label: repositoryKey
+            ? t('Primary repository') + ' · ' + formatRepositoryLabel(repositoryKey)
+            : t('Primary repository'),
+          items: [
+            {
+              kind: 'radio-group',
+              id: 'target',
+              value: primary,
+              items: primaryOptions,
+              onValueChange: choosePrimary,
+            },
+          ],
+        },
+        { kind: 'separator', id: 'separator' },
+        ...repositories.map((id) => ({
+          kind: 'checkbox' as const,
+          id,
+          checked: selected.includes(id),
+          disabled: !selection.canClear && selected.length === 1 && selected.includes(id),
+          label: <span title={id}>{formatRepositoryLabel(id)}</span>,
+          onCheckedChange: (checked: boolean) => {
+            const next = repositories.filter((key) => (key === id ? checked : selected.includes(key)))
+            change({
+              repositoryKeys: next,
+              repositoryKey: repositoryKey === id ? undefined : repositoryKey,
+            })
+          },
+        })),
+      ]}
+    >
+      <span className="truncate">{label}</span>
+      <ChevronDown />
+    </DropdownMenu>
+  )
+}
+
 // Freeze only the selected Foreman model once the owner starts writing.
 // The Blueprint supplies each execution role and its machine after triage.
 export function useDraftDefaults(
@@ -94,15 +221,16 @@ export function useThreadPickers(
   })
   useDraftDefaults(props.editor, menu.picked)
   const env = environments.find((e) => e.id === draft.environmentId)
-  const repoMissing = !!draft.repositoryKey && !env?.repositoryKeys.includes(draft.repositoryKey)
-  const repositories = env?.repositoryKeys ?? []
-  const repositoryKey = draft.repositoryKey
+  const selection = threadRepositories(draft, env)
+  const { repositories, selected, repositoryKey, repoMissing, configurable } = selection
   const requiresRepository = !!(draft.delivery || draft.needsSpec)
   const needsRepo = requiresRepository && !repositoryKey
   const noRepositories = requiresRepository && repositories.length === 0
   return {
     foremanModel: menu.picked,
     repositoryKey,
+    repositoryKeys: env ? (configurable ? selected : undefined) : draft.repositoryKeys,
+    supportsRepositorySelection: configurable,
     ready: menu.ready && (!draft.environmentId || !!env) && !repoMissing && !needsRepo,
     context: (
       <>
@@ -116,44 +244,19 @@ export function useThreadPickers(
         </Suspense>
         {(repositories.length > 0 || requiresRepository || repoMissing) && (
           <>
-            <DeliveryPicker draft={draft} locked={locked} change={change} repositories={repositories} />
+            <DeliveryPicker draft={draft} locked={locked} change={change} repositories={selected} />
             {draft.delivery !== 'report' && (
               <Button
                 aria-pressed={!!draft.needsSpec}
                 disabled={locked}
-                onClick={() =>
-                  change({
-                    needsSpec: draft.needsSpec ? undefined : true,
-                    repositoryKey: repositoryKey ?? (repositories.length === 1 ? repositories[0] : undefined),
-                  })
-                }
+                onClick={() => change(toggleNeedsSpecPatch(draft, selected))}
               >
                 {draft.needsSpec ? '✓ ' : ''}
                 {t('Approve plan first')}
               </Button>
             )}
             <div className="ml-auto max-w-full">
-              <Picker
-                label={t('Repository')}
-                value={repositoryKey ?? 'default'}
-                disabled={locked || noRepositories}
-                items={[
-                  ...(!requiresRepository ? [{ id: 'default', label: t('Default repository') }] : []),
-                  ...repositories.map((id) => ({ id, label: formatRepositoryLabel(id) })),
-                ]}
-                change={(id) => change({ repositoryKey: id === 'default' ? undefined : id })}
-              >
-                <span className="truncate">
-                  {repoMissing
-                    ? t('Repository unavailable')
-                    : repositoryKey
-                      ? formatRepositoryLabel(repositoryKey)
-                      : needsRepo
-                        ? t('Repository')
-                        : t('Default repository')}
-                </span>
-                <ChevronDown />
-              </Picker>
+              <RepositoryPicker draft={draft} change={change} locked={locked} selection={selection} />
             </div>
           </>
         )}
@@ -181,10 +284,16 @@ export function useThreadPickers(
           <p role="status">{t('Environment unavailable')}</p>
         ) : noRepositories ? (
           <p role="status">{t('Choose a factory with a repository.')}</p>
-        ) : needsRepo ? (
-          <p role="status">{t('Choose a repository for this task.')}</p>
+        ) : repoMissing ? (
+          <p role="status">{t('Choose another repository before sending.')}</p>
         ) : (
-          repoMissing && <p role="status">{t('Choose another repository before sending.')}</p>
+          needsRepo && (
+            <p role="status">
+              {configurable && selected.length > 0 && (repositories.length > 1 || selection.canClear)
+                ? t('Choose a primary repository.')
+                : t('Choose a repository for this task.')}
+            </p>
+          )
         )}
       </>
     ),

@@ -49,22 +49,21 @@ function renderBotMessageLog(
   open?: OpenView,
 ) {
   const [[scope], , , before, older] = queries
+  const cursor = older.data ? older.data.pages.at(-1)?.historyBefore : before
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
   const showStream = visible?.streaming ?? false
   return (
-    <Conversation label={t('Chat messages')} streaming={showStream}>
-      {!!before && (!older.data || older.hasNextPage) && (
-        <ConversationItem messageId="older">
-          <Button disabled={older.isFetching} onClick={() => void older.fetchNextPage()}>
-            {t('Load earlier messages')}
-          </Button>
-        </ConversationItem>
-      )}
-      {!!older.error && (
-        <ConversationItem messageId="error">
-          <Notice error={older.error} />
-        </ConversationItem>
-      )}
+    <Conversation
+      positionKey={scope + ':bot:' + chat.botId}
+      label={t('Chat messages')}
+      streaming={showStream}
+      earlier={{
+        cursor: cursor ? String(cursor) : undefined,
+        loading: older.isFetching,
+        error: older.error,
+        load: () => void older.fetchNextPage(),
+      }}
+    >
       {[...previous, ...(visible?.items ?? chat.items)].map((item) => {
         const id = String(item.submissionId ?? item.streamId ?? item.id ?? item.position)
         return (
@@ -165,7 +164,7 @@ function renderBotChatNotices(
       )}
       <Notice error={retry.error} />
       <Notice error={history.error} retry={history.refetch} />
-      {(!chat.error || failed) && !retryInput && <Notice error={turn.error} />}
+      {(!chat.error || failed) && !retryInput && <Notice sendFailure error={turn.error} />}
       <Notice error={stop.error} />
     </div>
   )
@@ -356,7 +355,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
               />
             }
             allowImages={!local}
-            placeholder={botPlaceholder(t, local, empty, bot.name)}
+            placeholder={botPlaceholder(t, local, empty, name)}
             examples={empty ? examples.map(([l, i, p]) => [t(l), i, t(p)] as const) : undefined}
             welcome={empty}
             bots={local ? undefined : bots}

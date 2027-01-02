@@ -27,8 +27,8 @@ export function copyUrlToClipboard(url: string) {
   })
 }
 
-export function resolveViewTitle(
-  view: string,
+export function resolveTabLabels(
+  tabs: string[],
   drafts: Record<string, Draft>,
   homeBot: { name: string } | undefined,
   list: { id: string; name: string }[],
@@ -36,27 +36,46 @@ export function resolveViewTitle(
   client: QueryClient,
 ) {
   const t = i18n.getFixedT(null, 'shell')
-  if (view === 'new' || view.startsWith('new:'))
-    return drafts[view]?.text.trim().slice(0, 60) || t('New chat')
-  if (view === 'settings') return t('Settings')
-  const page = pages.find(([key]) => key === view)
-  if (page) return t(page[1])
-  if (view === 'home') return homeBot?.name ?? t('Bot')
-  if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? t('Bot')
-  const threadId = view.slice(7)
-  const history = client.getQueryState<Detail>([scope, 'thread', threadId])
-  if (history?.status === 'error') return t('Work thread')
-  if (history?.status === 'success' && history.data?.thread.detail.name)
-    return history.data.thread.detail.name
-  for (const [, data] of client.getQueriesData<{ pages?: { items?: ThreadRow[] }[] }>({
-    queryKey: [scope, 'directory'],
-  })) {
-    for (const pageData of data?.pages ?? []) {
-      const match = pageData.items?.find((row) => row.threadId === threadId)
-      if (match?.title) return match.title
+  const directory = new Map<string, ThreadRow>()
+  if (tabs.some((id) => id.startsWith('thread:'))) {
+    const cached = client.getQueriesData<{ pages: { items: ThreadRow[] }[] }>({
+      queryKey: [scope, 'directory'],
+      predicate: (query) => query.state.status === 'success',
+    })
+    for (const [, data] of cached) {
+      for (const page of data?.pages ?? []) {
+        for (const row of page.items) directory.set(row.threadId, row)
+      }
     }
   }
-  return t('Work thread')
+  return tabs.map((id) => {
+    if (id.startsWith('thread:')) {
+      const threadId = id.slice(7)
+      const history = client.getQueryState<Detail>([scope, 'thread', threadId])
+      if (history?.status === 'error') return { id, label: t('Work thread') }
+      const detail = history?.data?.thread.detail
+      const row = directory.get(threadId)
+      const label = detail?.name || row?.title || t('Work thread')
+      return {
+        id,
+        label,
+        thread: {
+          threadId,
+          title: label,
+          botId: detail ? detail.botId : row?.botId,
+          identifier: row?.identifier,
+          pulls: row?.pulls,
+        },
+      }
+    }
+    if (id === 'new' || id.startsWith('new:'))
+      return { id, label: drafts[id]?.text.trim().slice(0, 60) || t('New chat') }
+    if (id === 'settings') return { id, label: t('Settings') }
+    const page = pages.find(([key]) => key === id)
+    if (page) return { id, label: t(page[1]) }
+    const bot = id === 'home' ? homeBot : list.find((b) => 'bot:' + b.id === id)
+    return { id, label: bot?.name ?? t('Bot') }
+  })
 }
 
 export type DesktopMenuContext = {

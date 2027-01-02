@@ -77,8 +77,8 @@ const changedFile = union([
 ])
 export type ChangedFile = Infer<typeof changedFile>
 
-const threadChanges = o({
-  files: a(changedFile).check(minLength(1)),
+export const fileChanges = o({
+  files: a(changedFile),
   additions: nonNegInt,
   deletions: nonNegInt,
 })
@@ -86,7 +86,7 @@ const threadChanges = o({
 export const threadChangesResult = union([
   o({ state: lit('none') }),
   o({ state: lit('tooLarge') }),
-  o({ state: lit('ready'), changes: threadChanges }),
+  o({ state: lit('ready'), changes: extend(fileChanges, { files: a(changedFile).check(minLength(1)) }) }),
 ])
 export type ThreadChangesResult = Infer<typeof threadChangesResult>
 

@@ -13,6 +13,7 @@ import {
   optional as opt,
   pipe,
   positive,
+  refine,
   regex,
   string,
   transform,
@@ -21,6 +22,7 @@ import {
   type infer as Infer,
 } from 'zod/mini'
 import { readApi, rest } from './transport'
+import { fileChanges } from './workspace'
 
 const str = string()
 const nonEmpty = string().check(minLength(1))
@@ -129,8 +131,10 @@ export const pullRepositoryMergeSettings = o({
 })
 export type PullRepositoryMergeSettings = Infer<typeof pullRepositoryMergeSettings>
 
+const pullUrl = string().check(regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/))
+
 export const pullDetail = o({
-  url: string().check(regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/)),
+  url: pullUrl,
   state: en(['open', 'draft', 'merged', 'closed']),
   title: strO,
   additions: nonNegO,
@@ -145,6 +149,7 @@ export const pullDetail = o({
   head: strN,
   base: strN,
   headSha: strN,
+  baseSha: strNO,
   checks: nul(en(['SUCCESS', 'PENDING', 'FAILURE', 'ERROR', 'EXPECTED'])),
   mergeState: strN,
   reviewDecision: strN,
@@ -263,9 +268,44 @@ async function pullPost<T>(schema: ZodMiniType<T>, path: string, body: unknown, 
   throw error
 }
 
+const revision = o({ ref: nonEmpty, sha: string().check(regex(/^[a-f0-9]{40}$/)) })
+const pullFiles = o({
+  repository: nonEmpty,
+  number: posInt,
+  url: pullUrl,
+  base: revision,
+  head: revision,
+  changes: fileChanges,
+  moreFiles: bool,
+  patchUnavailable: nonNeg,
+})
+
+function matchesPull(
+  repo: string,
+  number: number,
+  repository: string,
+  result: { number: number; url: string },
+) {
+  return (
+    result.number === number &&
+    repository.toLowerCase() === repo.toLowerCase() &&
+    result.url.replace(/\/$/, '').toLowerCase() === `https://github.com/${repo.toLowerCase()}/pull/${number}`
+  )
+}
+
 export const pullDetailApi = {
   pullDetail: (repo: string, number: number, signal?: AbortSignal) =>
-    rest(pullDetail, PULLS + 'detail?' + new URLSearchParams({ repo, number: String(number) }), { signal }),
+    rest(
+      pullDetail.check(refine((data) => matchesPull(repo, number, data.repo, data))),
+      PULLS + 'detail?' + new URLSearchParams({ repo, number: String(number) }),
+      { signal },
+    ),
+  pullFiles: (repo: string, number: number, signal?: AbortSignal) =>
+    rest(
+      pullFiles.check(refine((data) => matchesPull(repo, number, data.repository, data))),
+      PULLS + 'files?' + new URLSearchParams({ repo, number: String(number) }),
+      { signal },
+    ),
   commentOnPull: (input: PullIssueCommentInput, idempotencyKey?: string) =>
     pullPost(pullIssueCommentResult, 'comments', input, idempotencyKey),
   reviewPull: (input: PullReviewInput, idempotencyKey?: string) =>

@@ -36,12 +36,14 @@ export const bot = z.object({
   visibility: z.optional(z.enum(['shared', 'private'])),
 })
 export type Bot = z.infer<typeof bot>
+const repositoryKeys = z.array(z.string().check(z.trim(), z.minLength(1)))
 export const environments = z.object({
   environments: z.array(
     z.object({
       id: z.uuid(),
       name: z.string(),
-      repositoryKeys: z.array(z.string()),
+      repositoryKeys,
+      configuredRepositoryKeys: z.optional(repositoryKeys),
     }),
   ),
 })
@@ -60,8 +62,8 @@ export type ThreadStart = {
   foremanModel?: { id: string; effort?: string }
   repositoryKey?: string
 } & (
-  | { surface?: undefined; expectedUnavailableDeviceId?: string }
-  | { surface: 'bot'; expectedUnavailableDeviceId?: never }
+  | { surface?: undefined; expectedUnavailableDeviceId?: string; repositoryKeys?: string[] }
+  | { surface: 'bot'; expectedUnavailableDeviceId?: never; repositoryKeys?: never }
 )
 
 export type ToolCall = {
