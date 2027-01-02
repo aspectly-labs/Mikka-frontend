@@ -6,7 +6,7 @@ export function Kbd({ children, 'aria-hidden': hidden }: KeyProps & { children: 
       data-slot="kbd"
       dir="ltr"
       aria-hidden={hidden}
-      className="pointer-events-none inline-flex select-none items-center justify-center min-w-5 rounded bg-muted p-0.5 font-sans text-xs font-medium text-foreground"
+      className="pointer-events-none inline-flex select-none items-center justify-center min-w-5 rounded bg-muted p-0.5 px-1.5 font-sans text-xs font-medium text-muted-foreground"
     >
       {children}
     </kbd>
