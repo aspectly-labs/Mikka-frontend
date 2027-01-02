@@ -1,5 +1,6 @@
 import type { ChatStatus, FileUIPart } from 'ai'
 export type { ChatStatus, FileUIPart }
+export { readPosition, savePosition } from './readingPosition'
 import { artifactsApi } from './artifacts-api'
 import { inboxApi } from './inbox'
 export type { InboxItem, InboxCommand, InboxTab } from './inbox'
@@ -190,11 +191,11 @@ export {
 } from './thread'
 export type { ThreadPlanItem } from './thread-plan'
 export { nativeAnswer, type NativeQuestion, type NativeAnswer } from './native-question'
-export { projectRunParts, threadMessages, type MessagePart } from './thread-messages'
+export { projectRunParts, threadMessages } from './thread-messages'
 export type * from './contracts'
 export { EMPTY_STREAM, send, follow, pendingTurn, type StreamSnapshot, type Submission } from './stream'
 export { ApiError, billingRefusalKey, isUpgradeRequired } from './error'
-export { describeError, isContractMismatch, workerSetupMessage } from './errors'
+export { describeError, errorCodeMessage, isContractMismatch, workerSetupMessage } from './errors'
 export { watchWorkspace, type Connection } from './live'
 export { isValidHeadSha } from './core-api'
 
@@ -276,6 +277,9 @@ export type {
 } from './automations-api'
 export const loadComposerApi = () => import('./composer-api')
 export {
+  personMessageFiles,
+  formatTextWithMentions,
+  withChatFiles,
   CHAT_FILE_BUFFERED_MAX_BYTES,
   CHAT_FILE_MAX_COUNT,
   CHAT_IMAGE_MAX_BYTES,

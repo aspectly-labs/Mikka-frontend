@@ -1,13 +1,13 @@
 import { useTranslation } from 'react-i18next'
-import { i18n } from '@mikka/i18n'
+import { i18n, loadI18nNamespace } from '@mikka/i18n'
 import {
   lazy,
   Suspense,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
-  type ReactNode,
   type RefObject,
 } from 'react'
 import { type Account, type Bot, type Environment } from '@mikka/client'
@@ -15,7 +15,6 @@ import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
 import { LOADING_FALLBACK } from './AuthControls'
 import { EnvironmentList } from './EnvironmentList'
-import { WorkerSetup } from './WorkerSetup'
 import { useMedia, type PersonalPreferencesController } from './controls'
 import { AccountPanel, AppearancePanel, PreferencesPanel, ShortcutsPanel } from './settings/PersonalPanels'
 import {
@@ -28,10 +27,14 @@ import { BotsPanel, WorkersPanel } from './settings/AgentPanels'
 import { MembersPanel, WorkspaceGeneralPanel } from './settings/WorkspacePanels'
 
 const SkillsMcpPanel = lazy(() =>
-  import('./settings/SkillsMcpPanel').then((m) => ({ default: m.SkillsMcpPanel })),
+  Promise.all([import('./settings/SkillsMcpPanel'), loadI18nNamespace('settings-plugins')]).then(([m]) => ({
+    default: m.SkillsMcpPanel,
+  })),
 )
 const DeveloperApiPanel = lazy(() =>
-  import('./settings/DeveloperApiPanel').then((m) => ({ default: m.DeveloperApiPanel })),
+  Promise.all([import('./settings/DeveloperApiPanel'), loadI18nNamespace('settings-plugins')]).then(
+    ([m]) => ({ default: m.DeveloperApiPanel }),
+  ),
 )
 
 type GroupId = 'personal' | 'compute' | 'agent' | 'workspace'
@@ -222,7 +225,6 @@ function renderSettingsSection(
   activeSection: SectionId,
   setSection: (section: SectionId) => void,
   props: SettingsProps,
-  setupBanner?: ReactNode,
 ) {
   const {
     account,
@@ -276,7 +278,7 @@ function renderSettingsSection(
         />
       )
     case 'computers':
-      return <ComputersPanel scope={scope} banner={setupBanner} />
+      return <ComputersPanel scope={scope} />
     case 'bots':
       return (
         <BotsPanel
@@ -318,7 +320,19 @@ export function Settings(props: SettingsProps) {
   const section = resolveInitialSection(props.initialSection)
   const setSection = props.selectSection
   const [search, setSearch] = useState('')
+  const [zhSearchReady, setZhSearchReady] = useState(() => i18n.hasResourceBundle('zh-CN', 'personal'))
   const navRefs = useRef(new Map<SectionId, HTMLButtonElement>())
+
+  useEffect(() => {
+    if (zhSearchReady || !/\P{ASCII}/u.test(search)) return
+    let active = true
+    void loadI18nNamespace('personal').then(() => {
+      if (active && i18n.hasResourceBundle('zh-CN', 'personal')) setZhSearchReady(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [search, zhSearchReady])
 
   const visibleSections = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -333,7 +347,7 @@ export function Settings(props: SettingsProps) {
     return q
       ? sections.filter(([, , label, keywords]) => (label + ' ' + keywords).toLowerCase().includes(q))
       : sections
-  }, [search, t])
+  }, [search, t, zhSearchReady])
 
   const visibleGroups = useMemo(
     () =>
@@ -349,17 +363,6 @@ export function Settings(props: SettingsProps) {
     ? section
     : (visibleSections[0]?.[0] ?? 'preferences')
   const activeDef = SECTIONS.find(([id]) => id === activeSection) ?? SECTIONS[0]
-  const setupBanner =
-    activeSection === 'computers' || activeSection === 'models' ? (
-      <WorkerSetup
-        framed
-        factoryId={props.factory?.id}
-        scope={props.scope}
-        workspaceId={props.account.workspace.id}
-        open={(id) => props.selectSection('workers', id)}
-      />
-    ) : undefined
-
   return (
     <div data-narrow={narrow || undefined} className="settings-shell flex h-full min-h-0">
       {renderSettingsNav(
@@ -384,14 +387,13 @@ export function Settings(props: SettingsProps) {
           </div>
         ) : activeSection === 'computers' ? (
           <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8 sm:px-8">
-            {renderSettingsSection(activeSection, setSection, props, setupBanner)}
+            {renderSettingsSection(activeSection, setSection, props)}
           </div>
         ) : (
           <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8 sm:px-8">
             <header className="border-b pb-4">
               <h1 className="text-2xl font-semibold tracking-tight">{t(activeDef[2])}</h1>
             </header>
-            {setupBanner}
             {renderSettingsSection(activeSection, setSection, props)}
           </div>
         )}

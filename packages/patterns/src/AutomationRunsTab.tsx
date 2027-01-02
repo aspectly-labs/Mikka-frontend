@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
+  errorCodeMessage,
   loadAutomationsApi,
   type Account,
   type AutomationOccurrenceTrigger,
@@ -10,6 +11,8 @@ import {
 } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ArrowUpRight, Globe, RefreshCw } from 'lucide-react'
+import { formatGithubRepository } from './AutomationTriggerModel'
+import { localizeBuiltInEvent } from './AutomationsTable'
 import { Notice, useIntentKey, type OpenView } from './controls'
 import { OccurrenceStatusBadge, SemanticPill } from './PlanningBadges'
 import {
@@ -17,6 +20,7 @@ import {
   formatShortTimestamp,
   occurrenceReceipt,
   type SemanticTone,
+  usePlanningSelection,
 } from './schedule'
 
 type Occurrence = Awaited<ReturnType<typeof api.automationHistory>>['occurrences'][number]
@@ -31,10 +35,25 @@ function triggerLabel(trigger: AutomationOccurrenceTrigger | null | undefined): 
   if (!trigger) return null
   if ('webhook' in trigger) return 'Webhook'
   const ev = trigger.event
-  if (ev.source === 'linear') return 'Linear'
-  if (ev.source === 'slack') return 'Slack'
-  if (ev.source === 'composio') return ev.toolkit || 'App'
-  return 'GitHub'
+  if (ev.source === 'composio') return ev.toolkit
+  const action = localizeBuiltInEvent(ev.event)
+  if (ev.source === 'linear') return ['Linear', action, ev.identifier].filter(Boolean).join(' · ')
+  if (ev.source === 'slack') return ['Slack', action, ev.channel].join(' · ')
+  const repo = formatGithubRepository(ev.repository)
+  return ['GitHub', action, ev.number ? repo + '#' + ev.number : repo].join(' · ')
+}
+
+function BatchStatus({ batch }: { batch: WebhookBatch }) {
+  const { t } = useTranslation('planning')
+  if (batch.status === 'queued' && batch.runStatus !== 'pending')
+    return <OccurrenceStatusBadge status={batch.runStatus} />
+  const label =
+    batch.status === 'collecting'
+      ? t('Collecting')
+      : batch.status === 'queued'
+        ? t('Queued')
+        : t('Cancelled', { ns: 'factory' })
+  return <SemanticPill tone={BATCH_TONE[batch.status]} label={label} />
 }
 
 function PendingBatchesSection(p: { scope: string; workspace: string; item: Schedule; canManage: boolean }) {
@@ -84,7 +103,7 @@ function PendingBatchesSection(p: { scope: string; workspace: string; item: Sche
   return (
     <section data-slot="automation-webhook-batches" className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-foreground">{t('Pending batches')}</h2>
+        <h2 className="text-sm font-semibold text-foreground">{t('Webhook batches')}</h2>
         <Button
           variant="icon"
           aria-label={refreshLabel}
@@ -102,13 +121,8 @@ function PendingBatchesSection(p: { scope: string; workspace: string; item: Sche
         </p>
       )}
       {rows.map((batch) => {
-        const label =
-          batch.status === 'collecting'
-            ? t('Collecting')
-            : batch.status === 'queued'
-              ? t('Queued')
-              : t('Cancelled', { ns: 'factory' })
-        const when = formatShortTimestamp(batch.dispatchAfter ?? batch.due_at)
+        const when =
+          batch.status === 'collecting' && formatShortTimestamp(batch.dispatchAfter ?? batch.due_at)
         return (
           <div
             key={batch.id}
@@ -117,7 +131,7 @@ function PendingBatchesSection(p: { scope: string; workspace: string; item: Sche
           >
             <div className="flex flex-wrap items-center gap-2">
               <Globe aria-hidden="true" />
-              <SemanticPill tone={BATCH_TONE[batch.status]} label={label} />
+              <BatchStatus batch={batch} />
               <span className="font-medium tabular-nums text-foreground">
                 {t('{{count, number}} requests', { count: batch.requestCount })}
               </span>
@@ -127,6 +141,11 @@ function PendingBatchesSection(p: { scope: string; workspace: string; item: Sche
                 </span>
               )}
             </div>
+            {batch.failure && (
+              <p className="text-destructive wrap-anywhere">
+                {errorCodeMessage(batch.failure) ?? batch.failure}
+              </p>
+            )}
             {batch.status === 'collecting' && canManage && (
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -152,12 +171,16 @@ function PendingBatchesSection(p: { scope: string; workspace: string; item: Sche
   )
 }
 
-function OccurrenceRow(p: { occ: Occurrence; currentAccountId: string; open: OpenView }) {
+function OccurrenceRow(p: {
+  occ: Occurrence
+  currentAccountId: string
+  open: OpenView
+  openTask: (id: string) => void
+}) {
   const { t } = useTranslation('planning')
   const { occ } = p
   const duration = formatOccurrenceDuration(occ.started_at, occ.finished_at)
   const receipt = occurrenceReceipt(occ.result, p.currentAccountId)
-  const view = receipt?.view
   const src = triggerLabel(occ.trigger)
   const meta = [
     src ?? '',
@@ -169,23 +192,32 @@ function OccurrenceRow(p: { occ: Occurrence; currentAccountId: string; open: Ope
   return (
     <div data-slot="automation-history-item" className="flex flex-col gap-1.5 px-4 py-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-0 flex-auto items-center gap-2">
           <OccurrenceStatusBadge status={occ.status} result={occ.result} />
-          {receipt && view ? (
-            <Button variant="row" onClick={() => void p.open(view)}>
+          {receipt && (
+            <Button
+              variant="row"
+              onClick={() => {
+                if (receipt.view) void p.open(receipt.view)
+                else p.openTask(receipt.taskId)
+              }}
+            >
               <span className="truncate">{receipt.title}</span>
               <ArrowUpRight aria-hidden="true" />
             </Button>
-          ) : (
-            receipt && <span className="truncate text-foreground">{receipt.title}</span>
           )}
         </div>
         <span className="shrink-0 tabular-nums text-muted-foreground">
           {formatShortTimestamp(occ.started_at ?? occ.due_at)}
         </span>
       </div>
-      {meta && <p className="text-muted-foreground">{meta}</p>}
-      {occ.error && <p className="text-destructive">{occ.error}</p>}
+      {occ.result && 'text' in occ.result && (
+        <p className="whitespace-pre-wrap wrap-anywhere text-foreground">{occ.result.text}</p>
+      )}
+      {meta && <p className="wrap-anywhere text-muted-foreground">{meta}</p>}
+      {occ.error && (
+        <p className="wrap-anywhere text-destructive">{errorCodeMessage(occ.error) ?? occ.error}</p>
+      )}
     </div>
   )
 }
@@ -201,6 +233,7 @@ export function AutomationRunsTab(p: {
   const { t } = useTranslation('planning')
   const { scope, account, item, canViewBatches, canManage, open } = p
   const workspace = account.workspace.id
+  const [, openTask] = usePlanningSelection('issue', 'home')
   const history = useQuery({
     queryKey: [scope, 'automationHistory', item.id],
     gcTime: 0,
@@ -221,17 +254,19 @@ export function AutomationRunsTab(p: {
 
   return (
     <div className="flex flex-col gap-6">
-      <div data-slot="automation-runs-summary" className="flex flex-wrap gap-3">
-        {metrics.map(([label, value]) => (
-          <div
-            key={label}
-            className="flex min-w-28 flex-1 flex-col gap-1 rounded-xl border bg-card px-4 py-2"
-          >
-            <span className="text-xs text-muted-foreground">{label}</span>
-            <span className="text-2xl font-semibold tabular-nums text-foreground">{value}</span>
-          </div>
-        ))}
-      </div>
+      {history.isSuccess && (
+        <div data-slot="automation-runs-summary" className="flex flex-wrap gap-3">
+          {metrics.map(([label, value]) => (
+            <div
+              key={label}
+              className="flex min-w-28 flex-1 flex-col gap-1 rounded-xl border bg-card px-4 py-2"
+            >
+              <span className="text-xs text-muted-foreground">{label}</span>
+              <span className="text-2xl font-semibold tabular-nums text-foreground">{value}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {item.definition.webhook && canViewBatches && (
         <PendingBatchesSection scope={scope} workspace={workspace} item={item} canManage={canManage} />
@@ -269,7 +304,13 @@ export function AutomationRunsTab(p: {
         {occurrences.length > 0 && (
           <div className="flex flex-col divide-y rounded-xl border bg-card">
             {occurrences.map((occ) => (
-              <OccurrenceRow key={occ.id} occ={occ} currentAccountId={account.currentAccountId} open={open} />
+              <OccurrenceRow
+                key={occ.id}
+                occ={occ}
+                currentAccountId={account.currentAccountId}
+                open={open}
+                openTask={openTask}
+              />
             ))}
           </div>
         )}

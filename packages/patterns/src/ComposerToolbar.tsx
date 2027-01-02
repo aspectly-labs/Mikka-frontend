@@ -45,7 +45,7 @@ export function ComposerToolbar({
   props: ComposerProps
   ctrl: ComposerController
   open: (trigger: string) => void
-  sendShortcut: string
+  sendShortcut?: string
   alternateLabels: readonly string[]
 }) {
   const { t, readOnly, reading, ready } = ctrl
@@ -168,7 +168,7 @@ export function ComposerMeta({
   activeReply: ActiveReply
   retrySend?: () => void
   charCount: ComposerCharCount | null
-  hints?: ShortcutHint[]
+  hints?: { send?: ShortcutHint; newline: ShortcutHint }
 }) {
   if (retrySend) return <SendFailure online={online} retry={retrySend} />
   const showHints = Boolean(hints && (!working || activeReply))
@@ -187,8 +187,12 @@ export function ComposerMeta({
           data-slot="composer-shortcut-hint"
           className="mt-1.5 hidden sm:flex items-center gap-1 pointer-coarse:hidden text-xs text-muted-foreground"
         >
-          <KbdGroup keys={hints[0].labels} /> {submitLabel(t, activeReply)} ·{' '}
-          <KbdGroup keys={hints[1].labels} /> {t('New line')}
+          {hints.send && (
+            <>
+              <KbdGroup keys={hints.send.labels} /> {submitLabel(t, activeReply)} ·{' '}
+            </>
+          )}
+          <KbdGroup keys={hints.newline.labels} /> {t('New line')}
         </span>
       )}
       {charCount &&

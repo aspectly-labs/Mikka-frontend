@@ -1,13 +1,8 @@
 import { i18n } from '@mikka/i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, describeError, loadComposerApi } from './index'
-import {
-  chatFileReference,
-  composerApi,
-  formatTextWithMentions,
-  supportedChatFile,
-  withChatFiles,
-} from './composer-api'
+import { ApiError, describeError, loadComposerApi, personMessageFiles } from './index'
+import { composerApi, supportedChatFile } from './composer-api'
+import { chatFileReference, formatTextWithMentions, withChatFiles } from './composer-shared'
 import { queueChangeResult } from './thread'
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111'
@@ -63,6 +58,21 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
       vi.fn(async () => jsonResponse({ type: 'file', items: [{ type: 'unknown', id: 'x' }] })),
     )
     await expect(composerApi.searchMentions(WORKSPACE_ID, 'file', 'x')).rejects.toThrow()
+  })
+
+  it('shows encoded filenames on sent messages without turning ordinary text into downloads', () => {
+    const file = { id: FILE_ID, name: '测试 #1.csv' }
+    expect(personMessageFiles(withChatFiles('Review', [file]))).toEqual({
+      files: [{ name: file.name, href: `/mikka/api/chat/attachments/${FILE_ID}?download` }],
+      text: 'Review',
+    })
+    for (const text of [
+      'Example: ' + chatFileReference(file),
+      `[mikka-file:${FILE_ID}:%ZZ]`,
+      '[mikka-file:../bad:bad]',
+    ]) {
+      expect(personMessageFiles(text)).toEqual({ files: [], text })
+    }
   })
 
   it('uploads buffered and multi-part chunked chat attachments and deletes drafts', async () => {
@@ -183,6 +193,11 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
       status: 502,
       code: 'invalid_upload_url',
     })
+
+    expect(fetch).toHaveBeenLastCalledWith(
+      `/mikka/api/chat/attachments/${FILE_ID}`,
+      expect.objectContaining({ method: 'DELETE' }),
+    )
 
     vi.stubGlobal('window', { location: { protocol: 'https:', hostname: 'app.mikka.dev' } })
     vi.stubGlobal(

@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import { lazy, Suspense, type ReactNode } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
-import { serverLink, type Account, type Bot, type Detail } from '@mikka/client'
+import { useQueryClient } from '@tanstack/react-query'
+import { serverLink, type Account, type Bot, type Connection, type Detail } from '@mikka/client'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
 import { Button, Input, Modal } from '@mikka/ui'
 import { RefreshCw } from 'lucide-react'
@@ -9,7 +10,8 @@ import { CommandPalette } from './CommandPalette'
 import { ConversationPanes } from './ConversationPanes'
 import { CreateResource, Notice, type PersonalPreferencesController } from './controls'
 import { ThreadScreen } from './ThreadScreen'
-import { SEED_DRAFT, type Drafts, type TabState, type WorkspaceController } from './useWorkspaceController'
+import { SEED_DRAFT, type TabState, type WorkspaceController } from './useWorkspaceController'
+import type { Drafts } from './workspaceDrafts'
 import { SidebarToggle } from './SidebarHeader'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { isWorkAreaAccessDenied } from './workAreaModel'
@@ -88,6 +90,30 @@ export function WorkspaceConversation({
   )
 }
 
+export function LogoutForm({ form }: { form: WorkspaceController['logoutForm'] }) {
+  const signInBase = useRouter().basepath.replace(/\/$/, '')
+  return (
+    <form ref={form} method="post" hidden>
+      <Input type="hidden" name="callbackURL" value={serverLink(signInBase + '/sign-in?login=1')} />
+    </form>
+  )
+}
+
+export function LiveUpdateNotice({ scope, connection }: { scope: string; connection: Connection }) {
+  const { t } = useTranslation('shell')
+  const client = useQueryClient()
+  if (connection === 'connected' || connection === 'connecting') return null
+  return (
+    <div role="status" className="flex justify-center items-center gap-2 text-xs text-muted-foreground">
+      {connection === 'offline' ? t('Connection lost. Reconnecting…') : t('Live updates are unavailable')}
+      <Button onClick={() => void client.invalidateQueries({ queryKey: [scope] })}>
+        <RefreshCw />
+        {t('Refresh')}
+      </Button>
+    </div>
+  )
+}
+
 export function WorkspaceHeader({
   scope,
   ctrl,
@@ -97,38 +123,24 @@ export function WorkspaceHeader({
   ctrl: WorkspaceController
   trailing?: ReactNode
 }) {
-  const { t } = useTranslation('shell')
-  const signInBase = useRouter().basepath.replace(/\/$/, '')
-  const { tabs, active, recent, replace } = ctrl
+  const { active, recent, replace } = ctrl
   return (
     <>
       <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center gap-1.5 px-2">
         {(ctrl.narrow || !ctrl.sidebar) && <SidebarToggle ctrl={ctrl} />}
         <WorkspaceTabBar
           active={active}
-          tabs={tabs}
           replace={replace}
           recent={recent}
           select={(view) => void ctrl.selectTab(view)}
-          title={ctrl.title}
+          labels={ctrl.tabLabels}
+          factories={ctrl.factories}
         />
         {trailing}
       </header>
       {ctrl.workAreas.confirmation}
-      {ctrl.connection !== 'connected' && ctrl.connection !== 'connecting' && (
-        <div role="status" className="flex justify-center items-center gap-2 text-xs text-muted-foreground">
-          {ctrl.connection === 'offline'
-            ? t('Connection lost. Reconnecting…')
-            : t('Live updates are unavailable')}
-          <Button onClick={() => void ctrl.client.invalidateQueries({ queryKey: [scope] })}>
-            <RefreshCw />
-            {t('Refresh')}
-          </Button>
-        </div>
-      )}
-      <form ref={ctrl.logoutForm} method="post" hidden>
-        <Input type="hidden" name="callbackURL" value={serverLink(signInBase + '/sign-in?login=1')} />
-      </form>
+      <LiveUpdateNotice scope={scope} connection={ctrl.connection} />
+      <LogoutForm form={ctrl.logoutForm} />
       {ctrl.modal !== 'workspace' && <Notice error={ctrl.session.error} />}
       <Notice error={ctrl.bots.error} retry={ctrl.bots.refetch} />
       <Notice error={ctrl.environments.error} retry={ctrl.environments.refetch} />
@@ -174,7 +186,7 @@ function WorkspacePaletteModal({
       workspace={ctrl.workspace}
       scope={scope}
       bots={ctrl.factories}
-      tabs={ctrl.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
+      tabs={ctrl.tabLabels}
       shortcuts={ctrl.shortcuts}
       dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
       diffView={preferences.diffView}
@@ -272,7 +284,7 @@ export function WorkspaceModals({ account, scope, preferences, tabState, ctrl, n
           key={scope + ':' + ctrl.modal}
           kind={ctrl.modal}
           workspace={ctrl.workspace}
-          environments={ctrl.envs}
+          environments={ctrl.environments}
           close={ctrl.close}
           created={(created) => {
             if (created) {

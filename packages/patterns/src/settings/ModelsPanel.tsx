@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { loadI18nNamespace } from '@mikka/i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -22,7 +23,9 @@ import {
 import { Block, renderConfirmModal, SettingsSkeleton, StatusPill, useAction } from './shared'
 
 const ModelApiKeysSection = lazy(() =>
-  import('./ModelApiKeysSection').then((m) => ({ default: m.ModelApiKeysSection })),
+  Promise.all([import('./ModelApiKeysSection'), loadI18nNamespace('settings-plugins')]).then(([m]) => ({
+    default: m.ModelApiKeysSection,
+  })),
 )
 
 type ActiveAttempt = {

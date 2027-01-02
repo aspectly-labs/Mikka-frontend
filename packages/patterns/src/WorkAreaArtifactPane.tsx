@@ -13,6 +13,7 @@ import {
 } from './ArtifactDetailDrawer'
 import { useArtifactDetailState, useArtifactEditor, type ArtifactDetailState } from './useArtifactEditor'
 import { renderArtifactVersionPicker } from './ArtifactDetailSections'
+import { ArtifactQuoteAction } from './ArtifactQuoteAction'
 import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
 import {
   artifactDisplayKindLabel,
@@ -188,6 +189,7 @@ function WorkAreaArtifactTextSection({
           issueChip,
           headerActions: (
             <>
+              <ArtifactQuoteAction key={selectedVersion} s={s} />
               <ArtifactEditTrigger s={s} detail={detail} />
               {versionPicker}
               {utilityIcons}

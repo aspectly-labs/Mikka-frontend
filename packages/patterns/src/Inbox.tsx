@@ -86,7 +86,7 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
     Boolean(selectedItem) && ((!c.compactPanel && c.panelOpen) || (c.compactPanel && c.drawerOpen))
 
   return (
-    <div data-slot="inbox-layout" className="inbox-shell">
+    <div data-slot="inbox-layout" className="inbox-shell flex h-full min-h-0 overflow-hidden bg-background">
       {(!c.narrow || !c.mobileDetail || !selectedItem) && (
         <InboxListPane
           narrow={c.narrow}

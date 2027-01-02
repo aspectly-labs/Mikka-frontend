@@ -55,12 +55,21 @@ function ComposerSlashMount({
   )
 }
 
+function useComposerShortcuts({ online, disabled, sendDisabled }: ComposerProps) {
+  const sendKey = useContext(SendKeyContext)
+  const [send, newline] = messageKeys[sendKey]
+  const hints = {
+    send: online && !disabled && !sendDisabled ? shortcutHint(send) : undefined,
+    newline: shortcutHint(newline),
+  }
+  const alternateHint = shortcutHint(sendKey === 'enter' ? 'Mod+Enter' : 'Mod+Shift+Enter')
+  return { sendKey, hints, alternateHint }
+}
+
 export function Composer(props: ComposerProps) {
   const { online, draft, update, welcome, disabled, working, activeReply, alternateReply } = props
   const { examples, placeholder, context, dock, review, attachmentScope } = props
-  const sendKey = useContext(SendKeyContext)
-  const hints = messageKeys[sendKey].map((binding) => shortcutHint(binding))
-  const alternateHint = shortcutHint(sendKey === 'enter' ? 'Mod+Enter' : 'Mod+Shift+Enter')
+  const { sendKey, hints, alternateHint } = useComposerShortcuts(props)
   const { image, attachments = [], text } = draft
   const ctrl = useComposerController(props)
   const retrySend = ctrl.dictating ? undefined : props.retrySend
@@ -81,7 +90,9 @@ export function Composer(props: ComposerProps) {
           </h1>
         </div>
       )}
-      {!!props.retryError && <Notice error={props.retryError} retry={online ? retrySend : undefined} />}
+      {!!props.retryError && (
+        <Notice sendFailure error={props.retryError} retry={online ? retrySend : undefined} />
+      )}
       {dock}
       {!ctrl.readOnly && review && (
         <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -104,6 +115,10 @@ export function Composer(props: ComposerProps) {
             image={image}
             attachments={attachments}
             onRemoveImage={() => update({ image: undefined })}
+            disabled={ctrl.readOnly}
+            onRetryAttachment={
+              !ctrl.attachmentState.changedTarget ? ctrl.attachmentState.retryAttachment : undefined
+            }
             onRemoveAttachment={ctrl.attachmentState.removeAttachment}
           />
           <PromptInputTextarea
@@ -132,7 +147,7 @@ export function Composer(props: ComposerProps) {
                 props={props}
                 ctrl={ctrl}
                 open={open}
-                sendShortcut={hints[0].aria}
+                sendShortcut={hints.send?.aria}
                 alternateLabels={alternateHint.labels}
               />
             )}
@@ -153,8 +168,8 @@ export function Composer(props: ComposerProps) {
         working={working}
         activeReply={activeReply}
         retrySend={props.retryError ? undefined : retrySend}
-        charCount={getComposerCharCount(text.length)}
-        hints={context ? undefined : hints}
+        charCount={getComposerCharCount(ctrl.payloadLength)}
+        hints={context || disabled ? undefined : hints}
       />
       {examples && !working && (
         <ComposerExamples

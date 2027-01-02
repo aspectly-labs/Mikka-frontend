@@ -1,3 +1,4 @@
+import type { ThreadContext } from './directoryProjection'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadRow, UserWorkStatus } from '@mikka/client'
@@ -12,15 +13,64 @@ export type PullFilter = 'linked' | PullState
 
 function WorkStatusBadge({ state }: { state: UserWorkStatus }) {
   const label = workStatusLabels()[state]
+  const body = (
+    <>
+      <Phase state={state} />
+      <span className="sr-only">{label}</span>
+    </>
+  )
+  if (state === 'working')
+    return (
+      <span
+        data-slot="thread-status-badge"
+        data-state={state}
+        title={label}
+        className="directory-status inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-status-working/10 text-status-working"
+      >
+        {body}
+      </span>
+    )
+  if (state === 'needs_you')
+    return (
+      <span
+        data-slot="thread-status-badge"
+        data-state={state}
+        title={label}
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-status-attention/10 text-status-attention"
+      >
+        {body}
+      </span>
+    )
+  if (state === 'blocked')
+    return (
+      <span
+        data-slot="thread-status-badge"
+        data-state={state}
+        title={label}
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-diff-remove-bg text-diff-remove-fg"
+      >
+        {body}
+      </span>
+    )
+  if (state === 'done')
+    return (
+      <span
+        data-slot="thread-status-badge"
+        data-state={state}
+        title={label}
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-diff-add-bg text-diff-add-fg"
+      >
+        {body}
+      </span>
+    )
   return (
     <span
       data-slot="thread-status-badge"
       data-state={state}
       title={label}
-      className="directory-status inline-flex shrink-0 items-center justify-center rounded-md"
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
     >
-      <Phase state={state} />
-      <span className="sr-only">{label}</span>
+      {body}
     </span>
   )
 }
@@ -142,6 +192,7 @@ function DirectoryIndicators({ pinned, unread }: { pinned?: boolean; unread: boo
 
 export function DirectoryRow({
   item,
+  context,
   pulls,
   pullFilter,
   botName,
@@ -151,6 +202,7 @@ export function DirectoryRow({
   onCopyLink,
 }: {
   item: ThreadRow
+  context?: ThreadContext
   pulls: boolean
   pullFilter: PullFilter
   botName?: string
@@ -160,7 +212,8 @@ export function DirectoryRow({
   onCopyLink: (view: string) => void
 }) {
   const { t } = useTranslation('shell')
-  const title = item.title || t('Work thread')
+  const name = item.title || t('Work thread')
+  const title = context ? name + ' · ' + context.label : name
   const visiblePulls =
     item.pulls?.filter((p) => !pulls || pullFilter === 'linked' || p.state === pullFilter) ?? []
 
@@ -168,15 +221,18 @@ export function DirectoryRow({
     <div
       data-slot="directory-row"
       data-pinned={item.pinned ? 'true' : undefined}
-      className="directory-row flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap"
+      className="directory-row flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 hover:bg-muted/50 sm:flex-nowrap"
     >
       <div className="min-w-0 flex-1">
         <ThreadLink item={item} open={open} title={title}>
           <WorkStatusBadge state={item.workStatus} />
-          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{name}</span>
+          {context && (
+            <span className="max-w-1/2 truncate text-xs text-muted-foreground">{context.short}</span>
+          )}
         </ThreadLink>
       </div>
-      <DirectoryBadges pulls={visiblePulls} botName={botName} />
+      <DirectoryBadges pulls={visiblePulls} botName={context?.label === botName ? undefined : botName} />
       <DirectoryIndicators pinned={item.pinned} unread={item.unread} />
       {item.at && time(item.at)}
       <div className="directory-row-more shrink-0">

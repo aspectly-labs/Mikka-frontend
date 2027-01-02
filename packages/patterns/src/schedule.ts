@@ -287,7 +287,7 @@ export function occurrenceReceipt(result: AutomationResult | null | undefined, a
     return { title: result.title, view: { threadId: result.threadId } }
   }
   const title = result.identifier ? result.identifier + ' · ' + result.title : result.title
-  return { title, view: null }
+  return { title, view: null, taskId: result.id }
 }
 
 export function formatOccurrenceDuration(startedAt: string | null, finishedAt: string | null): string | null {

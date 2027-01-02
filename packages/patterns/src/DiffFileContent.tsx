@@ -19,14 +19,70 @@ const THREAD_FILE_STATUS_KEYS = {
 export const threadFileStatusLabel = (status: ThreadFileStatus): string =>
   i18n.t(THREAD_FILE_STATUS_KEYS[status], { ns: 'inspector' })
 
-export function FileStatusBadge({ status, slot }: { status: ThreadFileStatus; slot?: string }) {
-  const { t } = useTranslation('inspector')
-  const label = t(THREAD_FILE_STATUS_KEYS[status])
+export function renderFileStatusBadge(
+  status: ThreadFileStatus,
+  label: string,
+  slot?: string,
+  short?: string,
+) {
+  const title = short ? label : undefined
+  const body = short ? (
+    <>
+      <span aria-hidden="true">{short}</span>
+      <span className="sr-only">{label}</span>
+    </>
+  ) : (
+    label
+  )
+  if (status === 'added')
+    return (
+      <span
+        data-slot={slot}
+        data-status={status}
+        title={title}
+        className="diff-add shrink-0 rounded px-1.5 py-0.5 font-mono text-xs font-medium"
+      >
+        {body}
+      </span>
+    )
+  if (status === 'deleted')
+    return (
+      <span
+        data-slot={slot}
+        data-status={status}
+        title={title}
+        className="diff-remove shrink-0 rounded px-1.5 py-0.5 font-mono text-xs font-medium"
+      >
+        {body}
+      </span>
+    )
+  if (status === 'renamed' || status === 'untracked')
+    return (
+      <span
+        data-slot={slot}
+        data-status={status}
+        data-tone={status === 'renamed' ? 'working' : 'attention'}
+        title={title}
+        className="tone-text shrink-0 rounded border bg-background px-1.5 py-0.5 font-mono text-xs font-medium"
+      >
+        {body}
+      </span>
+    )
   return (
-    <span className="work-area-tree-status" data-slot={slot} data-status={status}>
-      {label}
+    <span
+      data-slot={slot}
+      data-status={status}
+      title={title}
+      className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-medium text-foreground"
+    >
+      {body}
     </span>
   )
+}
+
+export function FileStatusBadge({ status, slot }: { status: ThreadFileStatus; slot?: string }) {
+  const { t } = useTranslation('inspector')
+  return renderFileStatusBadge(status, t(THREAD_FILE_STATUS_KEYS[status]), slot)
 }
 
 export function DiffFileContent({
@@ -83,7 +139,9 @@ export function DiffFileContent({
           data-slot="diff-binary-notice"
           className="border-t bg-sidebar px-3 py-2 text-xs text-muted-foreground"
         >
-          {t('No line diff for binary files')}
+          {file.patchUnavailable
+            ? t('GitHub did not provide a patch for this file.')
+            : t('No line diff for binary files')}
         </div>
       ) : file.hunks.length === 0 ? (
         <div

@@ -31,14 +31,7 @@ export function spendTipBounds(point: SpendCurvePoint, points: SpendCurvePoint[]
   return { x, y: roundCoord(Math.max(CHART_TOP, Math.min(CHART_BOTTOM - height, y))), width, height }
 }
 
-function SpendHoverTooltip({
-  points,
-  point,
-  month,
-  hasDailySeries,
-  locale,
-  t,
-}: {
+function SpendHoverTooltip(p: {
   points: SpendCurvePoint[]
   point: SpendCurvePoint
   month: string
@@ -46,115 +39,167 @@ function SpendHoverTooltip({
   locale: string
   t: SettingsT
 }) {
-  const { x: tipX, y: tipY, width: tipW, height: tipH } = spendTipBounds(point, points)
-  const dateLabel = formatShortMonthDay(month, point.day, locale)
-  const valueLabel = point.projected
-    ? t('Projected · {{amount}}', { amount: formatUsdCents(point.points) })
-    : hasDailySeries
-      ? formatUsdCents(point.dailyPoints) + ' · ' + formatUsdCents(point.points)
-      : formatUsdCents(point.points)
+  const { x: tipX, y: tipY, width: tipW, height: tipH } = spendTipBounds(p.point, p.points)
+  const dateLabel = formatShortMonthDay(p.month, p.point.day, p.locale)
+  const valueLabel = p.point.projected
+    ? p.t('Projected · {{amount}}', { amount: formatUsdCents(p.point.points) })
+    : p.hasDailySeries
+      ? formatUsdCents(p.point.dailyPoints) + ' · ' + formatUsdCents(p.point.points)
+      : formatUsdCents(p.point.points)
 
   return (
     <g>
-      <line x1={point.x} y1={CHART_TOP - 4} x2={point.x} y2={CHART_BOTTOM} className="billing-curve-cursor" />
-      <circle cx={point.x} cy={point.y} r={3.5} className="billing-curve-hover-dot" />
-      <rect x={tipX} y={tipY} width={tipW} height={tipH} rx={7} className="billing-curve-tip-box" />
-      <text x={tipX + 9} y={tipY + 15} className="billing-curve-tip-title">
-        {point.projected || hasDailySeries ? dateLabel : t('Through {{date}}', { date: dateLabel })}
+      <line
+        x1={p.point.x}
+        y1={CHART_TOP - 4}
+        x2={p.point.x}
+        y2={CHART_BOTTOM}
+        strokeWidth={1}
+        opacity={0.55}
+        className="stroke-muted-foreground"
+      />
+      <circle cx={p.point.x} cy={p.point.y} r={3.5} strokeWidth={2} className="fill-card stroke-current" />
+      <rect
+        x={tipX}
+        y={tipY}
+        width={tipW}
+        height={tipH}
+        rx={7}
+        strokeWidth={1}
+        className="fill-card stroke-border"
+      />
+      <text x={tipX + 9} y={tipY + 15} fontSize={11} className="fill-foreground font-medium">
+        {p.point.projected || p.hasDailySeries ? dateLabel : p.t('Through {{date}}', { date: dateLabel })}
       </text>
-      <text x={tipX + 9} y={tipY + 30} className="billing-curve-tip-sub">
+      <text x={tipX + 9} y={tipY + 30} fontSize={10.5} className="fill-muted-foreground tabular-nums">
         {valueLabel}
       </text>
     </g>
   )
 }
 
-export function BillingSpendCurve({
-  model,
-  t,
-  locale,
-  activeDay,
-  onHoverDay,
-}: {
+function renderSpendCurveGrid(model: SpendCurveModel, t: SettingsT, locale: string, gradId: string) {
+  return (
+    <>
+      <defs>
+        <linearGradient id={gradId} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <line
+        x1={CHART_LEFT}
+        y1={CHART_BOTTOM}
+        x2={CHART_RIGHT}
+        y2={CHART_BOTTOM}
+        strokeWidth={1}
+        className="stroke-border"
+      />
+      {model.capLineY !== null && model.effectiveCapPoints !== null && (
+        <g>
+          <line
+            x1={CHART_LEFT}
+            y1={model.capLineY}
+            x2={CHART_RIGHT}
+            y2={model.capLineY}
+            strokeWidth={1}
+            strokeDasharray="3 4"
+            opacity={0.65}
+            className="stroke-muted-foreground"
+          />
+          <text
+            x={CHART_RIGHT - 2}
+            y={Math.max(12, roundCoord(model.capLineY - 6))}
+            textAnchor="end"
+            fontSize={11}
+            className="fill-muted-foreground tabular-nums"
+          >
+            {t('Monthly cap')} {formatUsdCents(model.effectiveCapPoints)}
+          </text>
+        </g>
+      )}
+      {model.actualAreaPath && <path d={model.actualAreaPath} fill={'url(#' + gradId + ')'} />}
+      {model.projectedPath && (
+        <path
+          d={model.projectedPath}
+          strokeWidth={1.5}
+          strokeLinecap="round"
+          strokeDasharray="4 4"
+          opacity={0.42}
+          className="fill-none stroke-current"
+        />
+      )}
+      {model.actualPath && (
+        <path
+          d={model.actualPath}
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="fill-none stroke-current"
+        />
+      )}
+      {model.todayPoint && (
+        <>
+          <circle
+            cx={model.todayPoint.x}
+            cy={model.todayPoint.y}
+            r={4}
+            className="billing-curve-pulse fill-current"
+          />
+          <circle
+            cx={model.todayPoint.x}
+            cy={model.todayPoint.y}
+            r={3.5}
+            strokeWidth={2}
+            className="fill-current stroke-card"
+          />
+        </>
+      )}
+      {model.tickDays.map((day, idx) => (
+        <text
+          key={day}
+          x={spendDayX(day, model.daysInMonth)}
+          y={162}
+          textAnchor={idx === 0 ? 'start' : idx === model.tickDays.length - 1 ? 'end' : 'middle'}
+          fontSize={11}
+          className="fill-muted-foreground tabular-nums"
+        >
+          {formatShortMonthDay(model.month, day, locale)}
+        </text>
+      ))}
+    </>
+  )
+}
+
+export function BillingSpendCurve(p: {
   model: SpendCurveModel
   t: SettingsT
   locale: string
   activeDay: number | null
   onHoverDay: (day: number | null) => void
 }) {
+  const { model, t, locale, activeDay, onHoverDay } = p
   const gradId = 'spend-fill-' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const bandWidth = CHART_WIDTH / (model.daysInMonth - 1)
   const activePoint = model.points.find((pt) => pt.day === activeDay)
+  const svgLabel = t(
+    'Cumulative monthly spend curve showing {{spent}} spent so far and {{projected}} projected by month end',
+    {
+      spent: formatUsdCents(model.spentPoints),
+      projected: formatUsdCents(model.projectedMonthEndPoints),
+    },
+  )
 
   return (
     <div data-slot="billing-spend-curve" data-tone={model.tone}>
       <svg
         role="img"
-        aria-label={t(
-          'Cumulative monthly spend curve showing {{spent}} spent so far and {{projected}} projected by month end',
-          {
-            spent: formatUsdCents(model.spentPoints),
-            projected: formatUsdCents(model.projectedMonthEndPoints),
-          },
-        )}
+        aria-label={svgLabel}
         viewBox="0 0 640 168"
-        className="billing-curve-svg"
+        data-tone={model.tone}
+        className="tone-text block h-42 w-full overflow-visible text-status-working"
       >
-        <defs>
-          <linearGradient id={gradId} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="currentColor" stopOpacity="0.16" />
-            <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <line
-          x1={CHART_LEFT}
-          y1={CHART_BOTTOM}
-          x2={CHART_RIGHT}
-          y2={CHART_BOTTOM}
-          className="billing-curve-grid"
-        />
-        {model.capLineY !== null && model.effectiveCapPoints !== null && (
-          <g>
-            <line
-              x1={CHART_LEFT}
-              y1={model.capLineY}
-              x2={CHART_RIGHT}
-              y2={model.capLineY}
-              className="billing-curve-cap"
-            />
-            <text
-              x={CHART_RIGHT - 2}
-              y={Math.max(12, roundCoord(model.capLineY - 6))}
-              textAnchor="end"
-              className="billing-curve-label"
-            >
-              {t('Monthly cap')} {formatUsdCents(model.effectiveCapPoints)}
-            </text>
-          </g>
-        )}
-        {model.actualAreaPath && <path d={model.actualAreaPath} fill={'url(#' + gradId + ')'} />}
-        {model.projectedPath && <path d={model.projectedPath} className="billing-curve-projected" />}
-        {model.actualPath && <path d={model.actualPath} className="billing-curve-actual" />}
-        {model.todayPoint && (
-          <>
-            <circle cx={model.todayPoint.x} cy={model.todayPoint.y} r={4} className="billing-curve-pulse" />
-            <circle cx={model.todayPoint.x} cy={model.todayPoint.y} r={3.5} className="billing-curve-today" />
-          </>
-        )}
-        {model.tickDays.map((day, idx) => {
-          const anchor = idx === 0 ? 'start' : idx === model.tickDays.length - 1 ? 'end' : 'middle'
-          return (
-            <text
-              key={day}
-              x={spendDayX(day, model.daysInMonth)}
-              y={162}
-              textAnchor={anchor}
-              className="billing-curve-tick"
-            >
-              {formatShortMonthDay(model.month, day, locale)}
-            </text>
-          )
-        })}
+        {renderSpendCurveGrid(model, t, locale, gradId)}
         {activePoint && (
           <SpendHoverTooltip
             points={model.points}
@@ -172,7 +217,7 @@ export function BillingSpendCurve({
             y={CHART_TOP}
             width={roundCoord(pt.day === 1 || pt.day === model.daysInMonth ? bandWidth / 2 : bandWidth)}
             height={CHART_HEIGHT}
-            className="billing-curve-hit"
+            className="fill-transparent"
             onMouseEnter={() => onHoverDay(pt.day)}
             onMouseLeave={() => onHoverDay(null)}
           />
@@ -182,14 +227,7 @@ export function BillingSpendCurve({
   )
 }
 
-export function BillingDayControls({
-  model,
-  t,
-  locale,
-  hoveredDay,
-  selectedDay,
-  onSelectDay,
-}: {
+export function BillingDayControls(p: {
   model: SpendCurveModel
   t: SettingsT
   locale: string
@@ -197,6 +235,7 @@ export function BillingDayControls({
   selectedDay: number | null
   onSelectDay: (day: number | null) => void
 }) {
+  const { model, t, locale, hoveredDay, selectedDay, onSelectDay } = p
   const prevRef = useRef<HTMLButtonElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
   const firstDay = model.points[0].day
@@ -292,17 +331,13 @@ export function BillingDayControls({
   )
 }
 
-export function BillingDailyBars({
-  model,
-  t,
-  activeDay,
-  onHoverDay,
-}: {
+export function BillingDailyBars(p: {
   model: SpendCurveModel
   t: SettingsT
   activeDay: number | null
   onHoverDay: (day: number | null) => void
 }) {
+  const { model, t, activeDay, onHoverDay } = p
   if (!model.hasDailySeries) return null
   const count = Math.max(1, model.points.length)
   const slotW = CHART_WIDTH / count
@@ -315,38 +350,54 @@ export function BillingDailyBars({
         role="img"
         aria-label={t('Daily spend waveform for {{month}}', { month: model.month })}
         viewBox="0 0 640 56"
-        className="billing-daily-svg"
+        data-tone={model.tone}
         onMouseLeave={() => onHoverDay(null)}
+        className="tone-text block h-14 w-full overflow-visible text-status-working"
       >
         {model.points.map((pt, idx) => {
           const barX = roundCoord(CHART_LEFT + idx * slotW + gap / 2)
           const isZero = !pt.projected && pt.dailyPoints <= 0
-          const barH = pt.projected
-            ? 3
-            : isZero
+          const isActive = activeDay === pt.day
+          const isToday = activeDay === null && pt.day === model.todayDay
+          const barH =
+            pt.projected || isZero
               ? 3
               : Math.max(6, roundCoord((pt.dailyPoints / Math.max(model.maxDailyPoints, 1)) * 52))
           const barY = roundCoord(54 - barH)
+          const opacity = pt.projected || isActive || isToday ? 1 : isZero ? 0.22 : 0.72
           return (
             <g key={pt.day}>
-              <rect
-                x={barX}
-                y={barY}
-                width={barW}
-                height={barH}
-                rx={2}
-                data-future={pt.projected ? 'true' : undefined}
-                data-zero={isZero ? 'true' : undefined}
-                data-active={activeDay === pt.day ? 'true' : undefined}
-                data-today={activeDay === null && pt.day === model.todayDay ? 'true' : undefined}
-                className="billing-daily-bar"
-              />
+              {pt.projected ? (
+                <rect
+                  x={barX}
+                  y={barY}
+                  width={barW}
+                  height={barH}
+                  rx={2}
+                  opacity={opacity}
+                  data-future="true"
+                  className="fill-muted transition-opacity"
+                />
+              ) : (
+                <rect
+                  x={barX}
+                  y={barY}
+                  width={barW}
+                  height={barH}
+                  rx={2}
+                  opacity={opacity}
+                  data-zero={isZero ? 'true' : undefined}
+                  data-active={isActive ? 'true' : undefined}
+                  data-today={isToday ? 'true' : undefined}
+                  className="fill-current transition-opacity"
+                />
+              )}
               <rect
                 x={roundCoord(CHART_LEFT + idx * slotW)}
                 y={0}
                 width={roundCoord(slotW)}
                 height={56}
-                className="billing-curve-hit"
+                className="fill-transparent"
                 onMouseEnter={() => onHoverDay(pt.day)}
               />
             </g>
@@ -357,42 +408,34 @@ export function BillingDailyBars({
   )
 }
 
-export function BillingSpendExplorer({
-  model,
-  t,
-  locale,
-}: {
-  model: SpendCurveModel
-  t: SettingsT
-  locale: string
-}) {
+export function BillingSpendExplorer(p: { model: SpendCurveModel; t: SettingsT; locale: string }) {
   const [hoveredDay, setHoveredDay] = useState<number | null>(null)
   const [selection, setSelection] = useState<{ month: string; day: number } | null>(null)
-  const selectedDay = selection?.month === model.month ? selection.day : null
+  const selectedDay = selection?.month === p.model.month ? selection.day : null
   const activeDay = hoveredDay ?? selectedDay
 
   return (
     <>
       <BillingSpendCurve
-        model={model}
-        t={t}
-        locale={locale}
+        model={p.model}
+        t={p.t}
+        locale={p.locale}
         activeDay={activeDay}
         onHoverDay={setHoveredDay}
       />
       <div className="flex flex-col gap-1.5 border-t pt-3">
         <BillingDayControls
-          model={model}
-          t={t}
-          locale={locale}
+          model={p.model}
+          t={p.t}
+          locale={p.locale}
           hoveredDay={hoveredDay}
           selectedDay={selectedDay}
           onSelectDay={(day) => {
             setHoveredDay(null)
-            setSelection(day === null ? null : { month: model.month, day })
+            setSelection(day === null ? null : { month: p.model.month, day })
           }}
         />
-        <BillingDailyBars model={model} t={t} activeDay={activeDay} onHoverDay={setHoveredDay} />
+        <BillingDailyBars model={p.model} t={p.t} activeDay={activeDay} onHoverDay={setHoveredDay} />
       </div>
     </>
   )

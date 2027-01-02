@@ -67,14 +67,8 @@ export const settingsBilling = {
   'Slack actions': 'Slack 操作',
   'Linear actions': 'Linear 操作',
 
-  // Skills & MCP polish
+  // Shared search reset
   'Clear search': '清除搜索',
-  'Personal only': '仅个人可用',
-  'Personal MCP serves only threads you start': '个人 MCP 仅用于你发起的线程，不会共享到工作区',
-  'Shared in workspace': '工作区共享',
-  'Member connection': '成员独立连接',
-  'Loading skills and MCP': '正在加载技能与 MCP',
-  'Loading skills catalog': '正在加载技能目录',
 
   // Models & subscriptions polish
   Personal: '个人',

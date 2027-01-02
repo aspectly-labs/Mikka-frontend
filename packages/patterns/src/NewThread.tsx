@@ -1,13 +1,14 @@
 import { useTranslation } from 'react-i18next'
 import { useRef } from 'react'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, loadComposerApi, type Bot, type ThreadStart } from '@mikka/client'
+import { api, type Bot, type ThreadStart } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
 import { Composer, submissionRejected, useComposerOnline, type Draft } from './Composer'
 import { useThreadPickers, type StartProps } from './NewThreadPickers'
 import { useScheduleActions } from './schedule'
 import { Notice } from './controls'
+import { formatReplyPayload } from './composerShared'
 import { lostConnection } from './SendFailure'
 
 // A pinned draft never switches to another Bot that happens to share an environment.
@@ -48,6 +49,7 @@ function useNewThreadDraft(props: NewThreadProps) {
       update(
         {
           text: '',
+          attachments: undefined,
           mentions: undefined,
           submissionId: undefined,
           pendingStart: undefined,
@@ -68,10 +70,12 @@ function useNewThreadDraft(props: NewThreadProps) {
       : undefined
     if (selected) props.selectFactory(selected.id)
     update({
+      repositoryKeys: choices.repositoryKeys,
       ...patch,
       ...(selected &&
         (selected.id !== botId || stale) && {
           repositoryKey: undefined,
+          repositoryKeys: undefined,
           foremanModel: undefined,
           expectedUnavailableDeviceId: undefined,
         }),
@@ -143,7 +147,7 @@ function FactoryTargetPicker({
   )
 }
 
-async function buildThreadStartPayload({
+function buildThreadStartPayload({
   account,
   draft,
   botId,
@@ -157,17 +161,22 @@ async function buildThreadStartPayload({
   effectiveEnvId?: string
   choices: ReturnType<typeof useThreadPickers>
   mentions?: Draft['mentions']
-}): Promise<ThreadStart> {
+}): ThreadStart {
   const raw = draft.text.trim()
-  const message = mentions?.length ? (await loadComposerApi()).formatTextWithMentions(raw, mentions) : raw
+  const message = formatReplyPayload(raw, mentions, draft.attachments)
   return {
     requestId: draft.submissionId ?? crypto.randomUUID(),
     expectedOwnerId: account.currentAccountId,
     expectedWorkspaceId: account.workspace.id,
     message,
+    attachmentDraftId: draft.attachments?.[0]?.target?.draftId,
     botId,
     environmentId: effectiveEnvId,
     repositoryKey: choices.repositoryKey,
+    repositoryKeys:
+      choices.supportsRepositorySelection && choices.repositoryKeys?.length
+        ? choices.repositoryKeys
+        : undefined,
     delivery: draft.delivery,
     needsSpec: draft.needsSpec,
     foremanModel: choices.foremanModel,
@@ -195,7 +204,7 @@ export function NewThread(props: NewThreadProps) {
     busy,
     locked,
   } = state
-  async function start(extras?: { mentions?: Draft['mentions'] }) {
+  function start(extras?: { mentions?: Draft['mentions'] }) {
     if (
       startingRef.current ||
       client.isMutating({ mutationKey }) ||
@@ -207,14 +216,14 @@ export function NewThread(props: NewThreadProps) {
     try {
       const input =
         draft.pendingStart ??
-        (await buildThreadStartPayload({
+        buildThreadStartPayload({
           account,
           draft,
           botId: botId!,
           effectiveEnvId,
           choices,
           mentions: extras?.mentions ?? draft.mentions,
-        }))
+        })
       update({ submissionId: input.requestId, pendingStart: input })
       state.launch.mutate({ input, replay: !!draft.pendingStart })
     } finally {
@@ -232,6 +241,7 @@ export function NewThread(props: NewThreadProps) {
           workspaceId={account.workspace.id}
           botId={botId}
           bots={props.factories}
+          attachmentScope={botId && !stale ? { kind: 'foreman', id: botId } : undefined}
           draft={draft}
           update={(patch) => change({ ...patch, foremanModel: draft.foremanModel ?? choices.foremanModel })}
           welcome={false}
@@ -261,7 +271,7 @@ export function NewThread(props: NewThreadProps) {
                 factory={factory}
                 botId={botId}
                 stale={stale}
-                locked={locked}
+                locked={locked || !!draft.attachments?.length}
                 createFactory={props.createFactory}
                 onSelect={(factoryId) => change({ factoryId })}
               />
@@ -270,9 +280,14 @@ export function NewThread(props: NewThreadProps) {
           }
           model={choices.model}
         />
+        {draft.attachments?.length && props.factories.length > 1 ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            {t('Remove attachments to change factories.')}
+          </p>
+        ) : null}
         {stale && <p role="status">{t('This draft’s factory changed. Choose a factory to continue.')}</p>}
         {choices.notices}
-        {!disconnected && <Notice error={state.launch.error} />}
+        {!disconnected && <Notice sendFailure error={state.launch.error} />}
         {draft.pendingStart && !busy && !disconnected && (
           <div role="status" className="flex flex-wrap items-center gap-2">
             {t('Thread creation is unconfirmed.')}

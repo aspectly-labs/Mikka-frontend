@@ -1,6 +1,9 @@
-import { createInstance } from 'i18next'
-import * as resources from './resources'
+import { createInstance, type BackendModule } from 'i18next'
+import { threads } from './threads'
+import type * as lazyResources from './resources'
 import type { automationEditor } from './automation-editor'
+import type { inspectorPulls } from './inspector-pulls'
+import type { settingsPlugins } from './settings-plugins'
 
 declare module 'i18next' {
   interface CustomTypeOptions {
@@ -8,26 +11,94 @@ declare module 'i18next' {
     keySeparator: false
     nsSeparator: false
     strictKeyChecks: true
-    resources: Omit<typeof resources, 'planning'> & {
-      planning: (typeof resources)['planning'] & typeof automationEditor
-    }
+    resources: { threads: typeof threads } & Omit<
+      typeof lazyResources,
+      'inspector' | 'planning' | 'settings'
+    > & {
+        inspector: (typeof lazyResources)['inspector'] & typeof inspectorPulls
+        planning: (typeof lazyResources)['planning'] & typeof automationEditor
+        settings: (typeof lazyResources)['settings'] & typeof settingsPlugins
+      }
   }
 }
 
+const EAGER_NAMESPACES = ['threads'] as const
+const LAZY_CORE_NAMESPACES = [
+  'auth',
+  'common',
+  'personal',
+  'shell',
+  'factory',
+  'planning',
+  'inspector',
+  'settings',
+] as const
+const CORE_NAMESPACES = [...EAGER_NAMESPACES, ...LAZY_CORE_NAMESPACES] as const
+
+export type CoreI18nNamespace = (typeof CORE_NAMESPACES)[number]
+type LazyCoreNamespace = (typeof LAZY_CORE_NAMESPACES)[number]
+type SupplementNamespace = 'automation-editor' | 'settings-plugins' | 'thread-inspector'
+export type LazyI18nNamespace = CoreI18nNamespace | SupplementNamespace
+
+type ResourceMap = Record<string, string>
+
+const LAZY_CORE_SET = new Set<string>(LAZY_CORE_NAMESPACES)
+const isLazyCoreNamespace = (ns: string): ns is LazyCoreNamespace => LAZY_CORE_SET.has(ns)
+
+let zhCorePromise: Promise<typeof lazyResources> | null = null
+const coreLoaded = new Set<LazyCoreNamespace>()
+const supplements: Partial<Record<LazyCoreNamespace, ResourceMap>> = {}
+const supplementLoads = new Map<SupplementNamespace, Promise<void>>()
+
+function loadZhCore() {
+  if (!zhCorePromise) {
+    zhCorePromise = import('./resources').catch((error: unknown) => {
+      zhCorePromise = null
+      throw error
+    })
+  }
+  return zhCorePromise
+}
+
+const zhBackend: BackendModule = {
+  type: 'backend',
+  init() {},
+  read(language, namespace, callback) {
+    if (language !== 'zh-CN' || !isLazyCoreNamespace(namespace)) {
+      callback(null, {})
+      return
+    }
+    loadZhCore().then(
+      (bundle) => {
+        coreLoaded.add(namespace)
+        const extra = supplements[namespace]
+        callback(null, extra ? { ...bundle[namespace], ...extra } : { ...bundle[namespace] })
+      },
+      (error: unknown) => callback(error as Error, null),
+    )
+  },
+}
+
 // English source strings are the keys. Only inflected forms need English overrides.
+// Keep composer/thread zh-CN (threads) bundled so offline language switching works
+// immediately; lazy-load all other zh-CN namespaces via zhBackend.
 export const i18n = createInstance()
+i18n.use(zhBackend)
 void i18n.init({
   lng: 'en',
   fallbackLng: 'en',
   supportedLngs: ['en', 'zh-CN'],
   load: 'currentOnly',
-  ns: Object.keys(resources),
+  partialBundledLanguages: true,
+  ns: [...CORE_NAMESPACES],
   defaultNS: 'common',
   keySeparator: false,
   nsSeparator: false,
   interpolation: { escapeValue: false },
   resources: {
     en: {
+      common: {},
+      shell: {},
       factory: {
         '{{count, number}} tool calls_one': '{{count, number}} tool call',
         '{{count, number}} files_one': '{{count, number}} file',
@@ -62,8 +133,6 @@ void i18n.init({
         '{{count, number}} unchanged lines_one': '{{count, number}} unchanged line',
         '{{count, number}} uncommitted changes_one': '{{count, number}} uncommitted change',
         '{{count, number}} files_one': '{{count, number}} file',
-        'No local diff. View {{count, number}} files on GitHub._one':
-          'No local diff. View {{count, number}} file on GitHub.',
         '{{count, number}} CI checks failing. Force merge?_one':
           '{{count, number}} CI check failing. Force merge?',
         '{{count, number}} items_one': '{{count, number}} item',
@@ -83,7 +152,9 @@ void i18n.init({
         '{{count, number}} conflicts_one': '{{count, number}} conflict',
       },
     },
-    'zh-CN': { ...resources, planning: { ...resources.planning } },
+    'zh-CN': {
+      threads,
+    },
   },
 })
 
@@ -92,7 +163,44 @@ export function systemLanguage(tag: string) {
   return locale.language === 'zh' && locale.script === 'Hans' ? 'zh-CN' : 'en'
 }
 
-export const loadAutomationEditorI18n = () =>
-  import('./automation-editor').then((m) =>
-    i18n.addResourceBundle('zh-CN', 'planning', m.automationEditor, true, true),
-  )
+const SUPPLEMENT_LOADERS: Record<
+  SupplementNamespace,
+  { target: LazyCoreNamespace; load: () => Promise<ResourceMap> }
+> = {
+  'automation-editor': {
+    target: 'planning',
+    load: () => import('./automation-editor').then((m) => m.automationEditor),
+  },
+  'settings-plugins': {
+    target: 'settings',
+    load: () => import('./settings-plugins').then((m) => m.settingsPlugins),
+  },
+  'thread-inspector': {
+    target: 'inspector',
+    load: () => import('./inspector-pulls').then((m) => m.inspectorPulls),
+  },
+}
+
+export function loadI18nNamespace(ns: LazyI18nNamespace): Promise<void> {
+  if (ns in SUPPLEMENT_LOADERS) {
+    const key = ns as SupplementNamespace
+    const existing = supplementLoads.get(key)
+    if (existing) return existing
+    const { target, load } = SUPPLEMENT_LOADERS[key]
+    const pending = load()
+      .then((bundle) => {
+        supplements[target] = bundle
+        if (coreLoaded.has(target)) i18n.addResourceBundle('zh-CN', target, bundle, true, true)
+      })
+      .catch((error: unknown) => {
+        supplementLoads.delete(key)
+        throw error
+      })
+    supplementLoads.set(key, pending)
+    return pending
+  }
+  if (!isLazyCoreNamespace(ns) || coreLoaded.has(ns)) return Promise.resolve()
+  return i18n.reloadResources('zh-CN', [...LAZY_CORE_NAMESPACES])
+}
+
+export const loadAutomationEditorI18n = () => loadI18nNamespace('automation-editor')

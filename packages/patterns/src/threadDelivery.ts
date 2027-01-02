@@ -1,5 +1,5 @@
-import { loadComposerApi, type api, type Detail, type StructuredMention } from '@mikka/client'
-import type { ComposerAttachment, Draft } from './Composer'
+import type { api, Detail } from '@mikka/client'
+import type { Draft } from './Composer'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 
 export function replyAction({ thread, foreman, delivery }: Detail): 'send' | 'steer' | 'queue' | undefined {
@@ -45,24 +45,11 @@ export function replyChoices(
   return current.foreman?.target === 'foreman'
     ? {
         expectedTurnId: current.foreman.turnId,
+        attachmentDraftId: draft.attachments?.[0]?.target?.draftId,
         foremanModel: draft.foremanModel,
         workerModel: draft.modelChoice,
       }
     : draft.modelChoice
       ? { modelChoice: draft.modelChoice }
       : undefined
-}
-
-export async function formatReplyPayload(
-  text: string,
-  mentions?: readonly StructuredMention[],
-  attachments?: readonly ComposerAttachment[],
-): Promise<string> {
-  const readyFiles = (attachments ?? []).flatMap((item) =>
-    item.status === 'ready' && item.fileId ? [{ id: item.fileId, name: item.name }] : [],
-  )
-  if (!mentions?.length && !readyFiles.length) return text
-  const { formatTextWithMentions, withChatFiles } = await loadComposerApi()
-  const withMentions = mentions?.length ? formatTextWithMentions(text, mentions) : text
-  return withChatFiles(withMentions, readyFiles)
 }

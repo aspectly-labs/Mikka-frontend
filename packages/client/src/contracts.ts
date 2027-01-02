@@ -1,4 +1,6 @@
 import * as z from 'zod/mini'
+import type { DataUIPart, ReasoningUIPart, TextUIPart } from 'ai'
+import type { CardEnvelope } from './thread-card-envelope'
 import { factoryTurn } from './factory-schemas'
 
 // Public projections at Mikka 3ba09f6. Strip unconsumed fields at the network boundary.
@@ -34,12 +36,14 @@ export const bot = z.object({
   visibility: z.optional(z.enum(['shared', 'private'])),
 })
 export type Bot = z.infer<typeof bot>
+const repositoryKeys = z.array(z.string().check(z.trim(), z.minLength(1)))
 export const environments = z.object({
   environments: z.array(
     z.object({
       id: z.uuid(),
       name: z.string(),
-      repositoryKeys: z.array(z.string()),
+      repositoryKeys,
+      configuredRepositoryKeys: z.optional(repositoryKeys),
     }),
   ),
 })
@@ -58,11 +62,68 @@ export type ThreadStart = {
   foremanModel?: { id: string; effort?: string }
   repositoryKey?: string
 } & (
-  | { surface?: undefined; expectedUnavailableDeviceId?: string }
-  | { surface: 'bot'; expectedUnavailableDeviceId?: never }
+  | {
+      surface?: undefined
+      expectedUnavailableDeviceId?: string
+      attachmentDraftId?: string
+      repositoryKeys?: string[]
+    }
+  | { surface: 'bot'; expectedUnavailableDeviceId?: never; attachmentDraftId?: never; repositoryKeys?: never }
 )
 
-export const message = z.object({
+export type ToolCall = {
+  id: string
+  name: string
+  summary?: string
+  status: 'recorded' | 'running' | 'completed' | 'error'
+  startedAt?: string
+  completedAt?: string
+  durationMs?: number
+  args?: unknown
+  output?: unknown
+  error?: string
+}
+export type ReasoningPart = ReasoningUIPart & { id?: string }
+export type MessagePart =
+  | TextUIPart
+  | ReasoningPart
+  | DataUIPart<{ tools: ToolCall[] }>
+  | DataUIPart<{ card: CardEnvelope }>
+
+const chatTool = z.object({
+  call: z.string(),
+  name: z.string(),
+  state: z.enum(['running', 'done', 'error']),
+  at: z.optional(z.int().check(z.gte(0))),
+})
+
+// A missing tool result is marked running even in stopped history. Only the live stream proves liveness.
+const savedStatus = { done: 'completed', running: 'recorded', error: 'error' } as const
+
+function savedParts(text: string, tools: z.infer<typeof chatTool>[]): MessagePart[] {
+  const parts: MessagePart[] = []
+  let offset = 0
+  for (const tool of tools) {
+    // The server places each group after the preceding assistant text, in UTF-16 units.
+    const end = Math.max(offset, tool.at ?? offset)
+    if (end > offset) parts.push({ type: 'text', text: text.slice(offset, end).trim() })
+    offset = end
+    const call: ToolCall = {
+      id: tool.call,
+      name: tool.name,
+      status: savedStatus[tool.state],
+    }
+    const last = parts.at(-1)
+    if (last?.type === 'data-tools') last.data.push(call)
+    else parts.push({ type: 'data-tools', data: [call] })
+  }
+  if (offset < text.length) parts.push({ type: 'text', text: text.slice(offset).trim() })
+  return parts
+}
+
+const chatItem = z.object({
+  streamId: z.optional(z.string()),
+  activity: z.optional(z.object({ tools: z.array(chatTool) })),
   id: z.optional(z.string()),
   submissionId: z.optional(z.string()),
   position: z.number(),
@@ -73,12 +134,28 @@ export const message = z.object({
   tools: z.array(z.string()),
   threads: z.optional(z.array(z.uuid())),
   artifacts: z.optional(z.array(z.uuid())),
+  quote: z.optional(
+    z.object({
+      artifactId: z.uuid(),
+      version: z.int().check(z.positive()),
+      kind: z.enum(['text', 'element']),
+      text: z.string().check(z.minLength(1), z.maxLength(2000)),
+      label: z.optional(z.string().check(z.maxLength(200))),
+    }),
+  ),
   createdAt: z.string(),
   pending: z.optional(z.boolean()),
   stopped: z.optional(z.literal(true)),
   images: z.optional(z.int().check(z.gte(0), z.lte(2))),
 })
-export type Message = z.infer<typeof message>
+export type Message = Omit<z.infer<typeof chatItem>, 'activity'> & { parts?: MessagePart[] }
+export const message = z.pipe(
+  chatItem,
+  z.transform(
+    ({ activity, ...item }: z.infer<typeof chatItem>): Message =>
+      activity?.tools.length ? { ...item, parts: savedParts(item.text, activity.tools) } : item,
+  ),
+)
 const artifact = z.object({ id: z.string(), title: z.string(), kind: z.string(), latestVersion: z.number() })
 const chatState = {
   botId: z.uuid(),

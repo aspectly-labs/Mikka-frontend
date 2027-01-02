@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { threadQuery } from './conversationQueries'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -16,16 +16,13 @@ import { clearedReply } from './replyDraft'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { ACTIVE_THREAD_STATUSES, projectWorkerRuns, resolveFactoryHandoff } from './FactoryProjection'
 import { useIntentKey } from './controls'
-import { useMessageScroller, useMessageScrollerScrollable } from './ai-elements/chat'
-import { alternateReplyAction, formatReplyPayload, replyAction, replyChoices } from './threadDelivery'
+import { useMessageScrollerScrollable, useScrollToLatest } from './ai-elements/chat'
+import { formatReplyPayload } from './composerShared'
+import { alternateReplyAction, replyAction, replyChoices } from './threadDelivery'
 
 export { alternateReplyAction, replyAction } from './threadDelivery'
 
-function useThreadRead(
-  scope: string,
-  receipts: Detail['readReceipts'],
-  log: React.RefObject<HTMLDivElement | null>,
-) {
+function useThreadRead(scope: string, receipts: Detail['readReceipts'], log: HTMLDivElement | null) {
   const { end } = useMessageScrollerScrollable()
   const client = useQueryClient()
   const unread = useMemo(() => receipts?.filter((r) => r.unread) ?? [], [receipts])
@@ -45,7 +42,7 @@ function useThreadRead(
     const controller = new AbortController()
     const { signal } = controller
     const acknowledge = () => {
-      if (document.hidden || !document.hasFocus() || !log.current?.clientHeight) return
+      if (document.hidden || !document.hasFocus() || !log?.clientHeight) return
       window.removeEventListener('focus', acknowledge)
       document.removeEventListener('visibilitychange', acknowledge)
       mutate(signal)
@@ -112,12 +109,13 @@ function useThreadReplyMutation(
   account: Account,
   mutationKey: string[],
   update: (patch: Partial<Draft>, completedId?: string) => void,
-  scrollToEnd: () => void,
   invalidateFactory: () => Promise<void>,
 ) {
+  const scrollToLatest = useScrollToLatest()
   return useMutation({
     networkMode: 'always',
     mutationKey,
+    onMutate: scrollToLatest,
     mutationFn: async ({
       requestId,
       draft,
@@ -131,7 +129,7 @@ function useThreadReplyMutation(
     }) => {
       const target = replyChoices(current, draft, delivery)
       const isDirectSteer = target && 'delivery' in target && target.delivery === 'steer'
-      const text = await formatReplyPayload(draft.text.trim(), draft.mentions, draft.attachments)
+      const text = formatReplyPayload(draft.text.trim(), draft.mentions, draft.attachments)
       const files = draft.mentions?.filter((item) => item.kind === 'file')
       if (files?.length) {
         return sendFileMentions(
@@ -157,7 +155,6 @@ function useThreadReplyMutation(
     },
     onSuccess: async (_, { requestId }) => {
       update(clearedReply, requestId)
-      scrollToEnd()
       await invalidateFactory()
     },
   })
@@ -201,8 +198,7 @@ export function useWorkThread(
     await Promise.all(tasks)
   }
 
-  const log = useRef<HTMLDivElement>(null)
-  const { scrollToEnd } = useMessageScroller()
+  const [log, setLog] = useState<HTMLDivElement | null>(null)
   useThreadRead(scope, history.isFetchedAfterMount && history.isSuccess ? view?.readReceipts : undefined, log)
 
   const older = useMutation({
@@ -219,7 +215,7 @@ export function useWorkThread(
   const sending = useIsMutating({ mutationKey }) > 0
   const action = view && replyAction(view)
   const alternateAction = alternateReplyAction(view, action)
-  const reply = useThreadReplyMutation(threadId, account, mutationKey, update, scrollToEnd, invalidateFactory)
+  const reply = useThreadReplyMutation(threadId, account, mutationKey, update, invalidateFactory)
   const stop = useStopThread(threadId, () => reply.reset(), invalidateFactory)
   const submitReply = (draft: Draft, delivery?: 'queue' | 'steer') => {
     if (!view || !action || client.isMutating({ mutationKey })) return
@@ -245,7 +241,7 @@ export function useWorkThread(
     activityError: activity.error,
     refetchActivity: () => void activity.refetch(),
     invalidateFactory,
-    log,
+    setLog,
     mutations: [older, sending, reply, stop, submitReply] as const,
   }
 }

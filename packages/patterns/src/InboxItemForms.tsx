@@ -29,7 +29,12 @@ function FactoryQuestionOptions({
 }) {
   const { t } = useTranslation('factory')
   return (
-    <div data-slot="inbox-options" role="group" aria-label={t('Answer question')} className="inbox-options">
+    <div
+      data-slot="inbox-options"
+      role="group"
+      aria-label={t('Answer question')}
+      className="inbox-options flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-xs"
+    >
       {options.map((opt, index) => {
         const isSelected = selectedValues.includes(opt.value)
         const pros = (opt.pros ?? []).slice(0, 2)
@@ -44,23 +49,26 @@ function FactoryQuestionOptions({
             disabled={disabled}
             onClick={() => onSelect(opt.value)}
           >
-            <span className="inbox-opt-grid">
-              <span aria-hidden="true" className="inbox-opt-num">
+            <span className="flex w-full min-w-0 items-start gap-3">
+              <span aria-hidden="true" className="inbox-opt-num shrink-0">
                 {index + 1}
               </span>
-              <span className="inbox-opt-body">
-                <span className="inbox-opt-head">
-                  <span className="inbox-opt-title" dir="auto">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="flex min-w-0 items-start gap-2">
+                  <span className="min-w-0 line-clamp-2 text-sm font-medium text-foreground" dir="auto">
                     {opt.label}
                   </span>
                   {opt.recommended && (
-                    <span className="inbox-pill" data-tone="recommended">
+                    <span
+                      className="shrink-0 rounded-sm bg-status-working/10 px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-status-working"
+                      data-tone="recommended"
+                    >
                       {t('Recommended')}
                     </span>
                   )}
                 </span>
                 {opt.description && (
-                  <span className="inbox-opt-desc" dir="auto">
+                  <span className="line-clamp-2 text-xs text-muted-foreground" dir="auto">
                     {opt.description}
                   </span>
                 )}
@@ -70,10 +78,13 @@ function FactoryQuestionOptions({
                     data-open={isSelected || undefined}
                     aria-hidden={!isSelected}
                   >
-                    <span className="inbox-opt-more-inner">
+                    <span className="flex min-h-0 flex-col overflow-hidden">
                       {pros.map((line) => (
-                        <span key={'p:' + line} className="inbox-opt-line">
-                          <span aria-hidden="true" className="inbox-opt-sign">
+                        <span
+                          key={'p:' + line}
+                          className="inbox-opt-line flex gap-2 text-xs leading-relaxed text-muted-foreground"
+                        >
+                          <span aria-hidden="true" className="shrink-0 text-center font-medium opacity-70">
                             +
                           </span>
                           <span className="sr-only">{t('Pro:')} </span>
@@ -81,8 +92,11 @@ function FactoryQuestionOptions({
                         </span>
                       ))}
                       {cons.map((line) => (
-                        <span key={'c:' + line} className="inbox-opt-line">
-                          <span aria-hidden="true" className="inbox-opt-sign">
+                        <span
+                          key={'c:' + line}
+                          className="inbox-opt-line flex gap-2 text-xs leading-relaxed text-muted-foreground"
+                        >
+                          <span aria-hidden="true" className="shrink-0 text-center font-medium opacity-70">
                             –
                           </span>
                           <span className="sr-only">{t('Con:')} </span>
@@ -157,9 +171,9 @@ function QuestionFooterBar({
 }) {
   const { t } = useTranslation(['factory', 'threads'])
   return (
-    <div className="inbox-foot">
+    <div className="mt-4 flex flex-wrap items-center gap-2 md:flex-nowrap">
       {hasOptions && (
-        <div className="inbox-reply-box">
+        <div className="inbox-reply-box min-w-0 basis-full flex-1 md:basis-auto">
           <Input
             aria-keyshortcuts="R /"
             onKeyDown={preventRepeatedEnter}
@@ -172,7 +186,7 @@ function QuestionFooterBar({
           />
         </div>
       )}
-      <div className="inbox-foot-actions">
+      <div className="inbox-foot-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
         {secondaryActions}
         <Button
           type="submit"
@@ -211,15 +225,17 @@ export function FactoryQuestionDecision({
   const { t } = useTranslation('factory')
   if (loading || error || !question?.question) {
     return (
-      <div className="inbox-answer flex flex-col gap-3">
+      <div className="mt-6 flex flex-col gap-3 md:mt-8">
         {loading && (
           <p role="status" className="text-xs text-muted-foreground">
             {t('Loading questions…')}
           </p>
         )}
         <Notice error={error} retry={retryLoad} />
-        <div className="inbox-foot">
-          <div className="inbox-foot-actions">{secondaryActions}</div>
+        <div className="mt-4 flex flex-wrap items-center gap-2 md:flex-nowrap">
+          <div className="inbox-foot-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+            {secondaryActions}
+          </div>
         </div>
       </div>
     )
@@ -282,7 +298,7 @@ function FactoryQuestionReplyForm({
   }
 
   return (
-    <div data-slot="inbox-question-panel" className="inbox-answer">
+    <div data-slot="inbox-question-panel" className="mt-6 md:mt-8">
       <form
         className="flex flex-col"
         onSubmit={(event) => {
@@ -358,7 +374,7 @@ export function ThreadReplyDecision({
   return (
     <form
       data-slot="inbox-thread-reply"
-      className="inbox-answer flex flex-col"
+      className="mt-6 flex flex-col md:mt-8"
       onSubmit={(event) => {
         event.preventDefault()
         reply.submit()
@@ -370,8 +386,8 @@ export function ThreadReplyDecision({
         onChange={reply.edit}
         onSubmitShortcut={reply.submit}
       />
-      <div className="inbox-foot">
-        <div className="inbox-foot-actions">
+      <div className="mt-4 flex flex-wrap items-center gap-2 md:flex-nowrap">
+        <div className="inbox-foot-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           {secondaryActions}
           <Button
             type="submit"

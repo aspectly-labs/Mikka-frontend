@@ -55,22 +55,22 @@ function InboxRow({
         title={thread ? `${thread} · ${title}` : title}
         onClick={onSelect}
       >
-        <span className="inbox-row-grid">
-          <span className="inbox-row-glyph">
+        <span className="flex w-full min-w-0 items-start gap-3">
+          <span className="inbox-row-glyph flex h-5 w-4 shrink-0 items-center justify-center">
             <InboxKindGlyph kind={kind} />
           </span>
-          <span className="inbox-row-text">
-            <span className="inbox-row-title" dir="auto">
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-sm font-normal text-foreground" dir="auto">
               {title}
             </span>
-            <span className="inbox-row-meta">
-              <span className="inbox-row-source" dir="auto">
+            <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+              <span className="min-w-0 truncate" dir="auto">
                 {thread || context}
               </span>
               {at && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="inbox-row-time">{formatRelativeInboxTime(at, i18n.language)}</span>
+                  <span className="shrink-0 tabular-nums">{formatRelativeInboxTime(at, i18n.language)}</span>
                 </>
               )}
             </span>
@@ -79,7 +79,7 @@ function InboxRow({
             aria-hidden="true"
             data-slot="inbox-unread-dot"
             data-on={unread || undefined}
-            className="inbox-dot"
+            className="inbox-dot shrink-0"
           />
         </span>
       </Button>
@@ -104,16 +104,16 @@ function InboxListHeader({
 }) {
   const { t } = useTranslation(['shell', 'factory'])
   return (
-    <header className="inbox-list-head">
-      <h1 className="inbox-list-title">
+    <header className="inbox-list-head flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3">
+      <h1 className="flex min-w-0 items-baseline gap-2 text-sm font-medium text-foreground">
         <span>{t('Inbox')}</span>
         {openCount > 0 && (
-          <span data-slot="inbox-open-count" className="inbox-list-count">
+          <span data-slot="inbox-open-count" className="font-normal tabular-nums text-muted-foreground">
             {openCount}
           </span>
         )}
       </h1>
-      <div className="inbox-list-controls">
+      <div className="flex shrink-0 items-center gap-1">
         <SegmentedControl
           label={t('Inbox filter')}
           value={tab}
@@ -124,7 +124,10 @@ function InboxListHeader({
           onValueChange={(next) => onTabChange(next as MasterTab)}
         />
         {tab === 'open' && (
-          <span className="inbox-filter-wrap" data-filtered={kindFilter !== 'all' ? 'true' : undefined}>
+          <span
+            className="inbox-filter-wrap relative inline-flex"
+            data-filtered={kindFilter !== 'all' ? 'true' : undefined}
+          >
             <Picker
               label={t('Filter by attention type', { ns: 'factory' })}
               value={kindFilter}
@@ -224,7 +227,7 @@ export function InboxListPane(p: {
       tabIndex={-1}
       data-narrow={p.narrow || undefined}
       aria-label={t('Inbox items', { ns: 'factory' })}
-      className="inbox-list-pane"
+      className="inbox-list-pane flex min-h-0 min-w-0 w-72 shrink-0 flex-col border-r"
     >
       <InboxListHeader
         tab={p.tab}
@@ -234,7 +237,7 @@ export function InboxListPane(p: {
         onFilterChange={p.onFilterChange}
         onOpenSuggestions={p.onOpenSuggestions}
       />
-      <div data-scroll-restoration-id="inbox" className="capy-scroll inbox-rows">
+      <div data-scroll-restoration-id="inbox" className="capy-scroll min-h-0 flex-1 px-2 pt-1.5 pb-4">
         <Notice error={p.error} retry={p.onRefetch} />
         {p.isPending && (
           <p role="status" className="px-3 py-2.5 text-xs text-muted-foreground">

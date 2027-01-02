@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { Bot, UserWorkStatus } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { GitPullRequest, X } from 'lucide-react'
+import { threadContexts } from './directoryProjection'
 import { DirectoryRow, type PullFilter, type PullState } from './DirectoryRow'
 import { pullStateLabels, workStatusLabels } from './SidebarHeader'
 import { useDirectoryMutation } from './NavigationSidebar'
@@ -103,9 +104,12 @@ function DirectoryFilterBar({
         </Button>
       )}
       {activeFactory && (
-        <span data-slot="directory-factory-pill" className="directory-factory-pill">
-          <span>{t('Threads')}</span>
-          <span>
+        <span
+          data-slot="directory-factory-pill"
+          className="directory-factory-pill inline-flex max-w-full shrink-0 items-stretch overflow-hidden rounded-full bg-background text-xs font-medium text-primary-foreground"
+        >
+          <span className="inline-flex shrink-0 items-center bg-primary px-2.5 py-1">{t('Threads')}</span>
+          <span className="inline-flex min-w-0 items-center gap-1 bg-primary/80 px-2.5 py-1">
             <span data-slot="directory-factory-scope" className="truncate">
               {activeFactory.name}
             </span>
@@ -276,6 +280,7 @@ export function Directory({
   const { query: list, rows } = useDirectory(scope, view.filters, ready)
   const visibleRows =
     view.statusFilter !== 'all' ? rows.filter((item) => item.workStatus === view.statusFilter) : rows
+  const contexts = threadContexts(visibleRows, bots)
   const botNames = useMemo(() => new Map(bots?.map((b) => [b.id, b.name])), [bots])
 
   return (
@@ -337,6 +342,7 @@ export function Directory({
               <DirectoryRow
                 key={item.directoryId}
                 item={item}
+                context={contexts.get(item.threadId)}
                 pulls={view.pullsOnly}
                 pullFilter={view.pullFilter}
                 botName={!activeFactory && item.botId ? botNames.get(item.botId) : undefined}

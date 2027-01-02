@@ -194,6 +194,8 @@ async function mockWave3Workspace(
       artifacts?: string[]
       createdAt: string
     }[]
+    duplicateTitle?: string
+    duplicateIdentifiers?: [string, string]
     threadStatus?: string
     attemptStatus?: 'running' | 'passed'
     activityAgents?: unknown[]
@@ -742,7 +744,7 @@ async function mockWave3Workspace(
                 factoryTaskId: QA_TASK_ID,
                 factoryFlow: replied,
                 continuation: null,
-                detail: { name: '快速解释 Diff 视图', agentName: 'Coordinator' },
+                detail: { name: options?.duplicateTitle ?? '快速解释 Diff 视图', agentName: 'Coordinator' },
                 ownedByCurrentUser: true,
                 status: 'succeeded',
                 stopping: false,
@@ -776,7 +778,11 @@ async function mockWave3Workspace(
               threadId: THREAD_ID,
               latestRunId: RUN_ID,
               continuation: null,
-              detail: { name: '实现 Capy 检查器与 Warp Factory', agentName: 'Codex', harness: 'codex' },
+              detail: {
+                name: options?.duplicateTitle ?? '实现 Capy 检查器与 Warp Factory',
+                agentName: 'Codex',
+                harness: 'codex',
+              },
               ...threadAccess,
               status: threadStatus,
               stopping: false,
@@ -906,21 +912,23 @@ async function mockWave3Workspace(
         items: [
           {
             kind: 'run',
-            title: '实现 Capy 检查器与 Warp Factory',
+            title: options?.duplicateTitle ?? '实现 Capy 检查器与 Warp Factory',
             issueId: ISSUE_ID,
             threadId: THREAD_ID,
             id: RUN_ID,
+            identifier: options?.duplicateIdentifiers?.[0],
             botId: null,
-            state: 'idle',
+            state: options?.duplicateTitle ? 'working' : 'idle',
             unread: false,
           },
           {
             kind: 'run',
-            title: '快速解释 Diff 视图',
+            title: options?.duplicateTitle ?? '快速解释 Diff 视图',
             threadId: QA_THREAD_ID,
             id: QA_RUN_ID,
+            identifier: options?.duplicateIdentifiers?.[1],
             botId: null,
-            state: 'idle',
+            state: options?.duplicateTitle ? 'working' : 'idle',
             unread: false,
           },
         ],
@@ -1104,6 +1112,77 @@ test('Thread approval and a Factory-only event batch refresh Running Now and the
   await expect(working).toHaveCount(0)
   await expect(row).toBeVisible()
   expect(reads).toBe(before + 2)
+})
+
+test('same-name threads stay distinct across the sidebar, directory, command palette and open tabs', async ({
+  page,
+}) => {
+  const title = 'Release checklist'
+  const errors = attachErrorTracking(page)
+  await mockWave3Workspace(page, { duplicateTitle: title })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=threads')
+  const sidebar = page.getByRole('navigation', { name: '工作区', exact: true })
+  const directory = page.locator('[data-slot="directory"]')
+  const tabs = page.locator('[data-slot="workspace-tab-bar"]')
+  for (const id of [THREAD_ID, QA_THREAD_ID]) {
+    await expect(
+      sidebar.getByRole('button', { name: title + ' · ' + id.slice(-6), exact: true }),
+    ).toBeVisible()
+    await expect(directory.getByText(id.slice(-6), { exact: true })).toBeVisible()
+  }
+  await page.locator('[data-slot="running-now-pill"]').getByRole('button').click()
+  await expect(page.locator('[data-slot="running-now-meta"]')).toHaveText(['000004', '000014'])
+  await page.keyboard.press('Escape')
+  await sidebar.getByRole('button', { name: /Release checklist · 000004/ }).click()
+  await expect(tabs.getByRole('button', { name: title, exact: true })).toBeVisible()
+  await page.keyboard.press('Control+KeyK')
+  const palette = page.locator('[data-slot="command-palette"]')
+  await palette.getByRole('combobox').fill(title)
+  await expect(palette.getByRole('option').filter({ hasText: '000004' })).toBeVisible()
+  const second = palette.getByRole('option').filter({ hasText: '000014' })
+  await expect(second).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await expect(second).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(QA_THREAD_ID))
+  await expect(tabs.getByRole('button', { name: title + ' · 000004', exact: true })).toBeVisible()
+  const current = tabs.getByRole('button', { name: title + ' · 000014', exact: true })
+  await expect(current).toHaveAttribute('aria-current', 'page')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(current).toBeVisible()
+  await expect(tabs).toContainText('000014')
+  await current.press('Delete')
+  await expect(tabs.getByRole('button', { name: title, exact: true })).toBeVisible()
+  errors.assertClean()
+})
+
+test.describe('long thread identifiers', () => {
+  test.use({ hasTouch: true })
+  test('same-name tabs expose the difference without hover', async ({ page }) => {
+    const title = 'Release checklist'
+    const identifiers: [string, string] = ['Infrastructure-frontend', 'Infrastructure-backend']
+    await mockWave3Workspace(page, { duplicateTitle: title, duplicateIdentifiers: identifiers })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/?view=threads')
+    const sidebar = page.getByRole('navigation', { name: '工作区', exact: true })
+    const tabs = page.locator('[data-slot="workspace-tab-bar"]')
+    for (const identifier of identifiers) {
+      await sidebar.getByRole('button', { name: title + ' · ' + identifier, exact: true }).click()
+    }
+    for (const [index, identifier] of identifiers.entries()) {
+      const tab = tabs.getByRole('button', { name: title + ' · ' + identifier, exact: true })
+      await tab.click()
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(tab).toHaveAttribute('aria-current', 'page')
+      const context = tab.locator('span').last()
+      await expect(context).toHaveText(index ? 'backend' : 'frontend')
+      await expect
+        .poll(() => context.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth))
+        .toBe(true)
+      await page.setViewportSize({ width: 1440, height: 900 })
+    }
+  })
 })
 
 test('revoking task access clears the directory entry and tab title until access returns', async ({
@@ -3292,15 +3371,26 @@ test('Thread decision shortcuts preview a choice without sending and custom repl
   const alert = page.getByRole('alert').filter({ hasText: 'req_question_retry' })
   await expect(alert).toBeVisible()
   await expect(input).toHaveValue('Draft one')
+  const retried = page.waitForResponse(
+    (res) => res.url().includes('/factory/questions/' + pendingQuestion.questionId) && res.status() === 503,
+  )
   await alert.getByRole('button', { name: '重试' }).click()
-  await expect.poll(() => posts.length).toBe(2)
+  await retried
+  await expect(alert).toBeVisible()
+  await expect(input).toBeEnabled()
+  expect(posts).toHaveLength(2)
   expect(posts[0].key).toBeTruthy()
   expect(posts[1]).toEqual(posts[0])
   await input.fill('Draft two')
   await expect(alert).toHaveCount(0)
   await input.fill('Draft one')
+  const resent = page.waitForResponse(
+    (res) => res.url().includes('/factory/questions/' + pendingQuestion.questionId) && res.status() === 503,
+  )
   await input.press('Enter')
-  await expect.poll(() => posts.length).toBe(3)
+  await resent
+  await expect(alert).toBeVisible()
+  expect(posts).toHaveLength(3)
   expect(posts[2].key).not.toBe(posts[0].key)
   await assertAccessibleAndNoOverflow(page)
 })

@@ -1,3 +1,4 @@
+import { threadContexts, type ThreadContext } from './directoryProjection'
 import { useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
@@ -123,6 +124,7 @@ function SectionHeading({
 }
 
 type SidebarListProps = {
+  factories: { id: string; name: string }[]
   threads: ThreadRow[]
   active: string
   stateFilter: StateFilter
@@ -137,6 +139,7 @@ type SidebarListProps = {
 
 function SidebarThreadRow({
   item,
+  context,
   active,
   statuses,
   organize,
@@ -144,6 +147,7 @@ function SidebarThreadRow({
   copyLink,
 }: {
   item: ThreadRow
+  context?: ThreadContext
   active: string
   statuses: ReturnType<typeof workStatusLabels>
   organize: OrganizeState
@@ -152,7 +156,8 @@ function SidebarThreadRow({
 }) {
   const { t } = useTranslation('shell')
   const { title, workStatus, unread, pinned } = item
-  const label = title || t('Work thread')
+  const name = title || t('Work thread')
+  const label = context ? name + ' · ' + context.label : name
   const status = statuses[workStatus]
   return (
     <SidebarRow label={t('More thread actions')} items={buildThreadMenuItems(item, organize, copyLink, true)}>
@@ -164,8 +169,9 @@ function SidebarThreadRow({
         title={[label, status, pinned && t('Pinned'), unread && t('Unread')].filter(Boolean).join(' · ')}
       >
         <span className="min-w-0 flex-1 truncate">
-          {unread ? <strong className="font-medium">{label}</strong> : label}
+          {unread ? <strong className="font-medium">{name}</strong> : name}
         </span>
+        {context && <span className="max-w-1/2 truncate text-xs text-muted-foreground">{context.short}</span>}
         {workStatus === 'working' ? (
           <span
             role="img"
@@ -216,10 +222,12 @@ export function SidebarThreadList(props: SidebarListProps) {
   const [pinnedOpen, setPinnedOpen] = useState(true)
   const [recentsOpen, setRecentsOpen] = useState(true)
   const statuses = workStatusLabels()
+  const contexts = threadContexts(threads, props.factories)
   const renderRow = (item: ThreadRow) => (
     <SidebarThreadRow
       key={item.directoryId}
       item={item}
+      context={contexts.get(item.threadId)}
       active={active}
       statuses={statuses}
       organize={organize}

@@ -83,6 +83,7 @@ vi.mock('react', async (importOriginal) => {
 vi.mock('@mikka/ui', () => ({
   Button: (props: Record<string, unknown>) => ({ type: 'mock-button', props }),
   Disclosure: (props: Record<string, unknown>) => ({ type: 'mock-disclosure', props }),
+  DropdownMenu: (props: Record<string, unknown>) => ({ type: 'mock-dropdown', props }),
   Input: (props: Record<string, unknown>) => ({ type: 'mock-input', props }),
   Kbd: (props: Record<string, unknown>) => ({ type: 'mock-kbd', props }),
   KbdGroup: (props: Record<string, unknown>) => ({ type: 'mock-kbd-group', props }),
@@ -461,6 +462,40 @@ describe('MessageActions', () => {
     const root = findAll(tree2, (el) => el.props?.['data-slot'] === 'message-actions')[0]
     expect(root.props?.['data-failed']).toBe('')
     expect(collectText(findAll(tree2, (el) => el.props?.role === 'status')[0])).toBe('Copy failed')
+  })
+
+  it('downloads person attachments through the selected server and keeps site downloads native', ({
+    onTestFinished,
+  }) => {
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    const id = '44444444-4444-4444-8444-444444444444'
+    const text = `[mikka-file:${id}:Q1%20report.csv]\n\nReview`
+    const render = (allowInteractive = true) =>
+      renderRoot(() =>
+        MessageRenderer({ name: 'You', item: { from: 'person', text, tools: [] }, allowInteractive }),
+      )
+    const local = findAll(render(), (el) => el.type === 'a')
+    expect(local).toHaveLength(1)
+    expect(local[0].props).toMatchObject({ download: true, children: 'Q1 report.csv' })
+    expect(local[0].props?.href).toContain(`/chat/attachments/${id}?download`)
+
+    const openConnectedAsset = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal(Symbol.for('mikka.web.server-transport'), {
+      getSnapshot: () => ({ account: { server: 'https://other.example/mikka' }, version: 1 }),
+      openConnectedAsset,
+    })
+    const remote = render()
+    expect(findAll(remote, (el) => el.type === 'a')).toHaveLength(0)
+    const [button] = findAll(remote, (el) => el.type === 'mock-button')
+    expect(collectText(button)).toBe('Q1 report.csv')
+    callHandler(button, 'onClick')
+    expect(openConnectedAsset).toHaveBeenCalledWith(local[0].props?.href, 'download')
+
+    const shared = render(false)
+    expect(collectText(shared)).toContain('Q1 report.csv')
+    expect(findAll(shared, (el) => el.type === 'a' || el.type === 'mock-button')).toHaveLength(0)
   })
 
   it('integrates ReasoningBlock, ToolCallGroup, and MessageActions inside MessageRenderer', () => {
@@ -941,19 +976,51 @@ describe('DecisionCard', () => {
 })
 
 describe('AgentSteeringBar', () => {
-  it('reserves immediate steering for eligible queued messages and leaves delivery receipts read-only', () => {
+  it('allows copying an unconfirmed message without changing its delivery', () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    mockClipboard(writeText)
     const items = [
-      { id: 'a', text: 'Queued', status: 'queued' },
-      { id: 'b', text: 'Compact', status: 'queued', canSendNow: false },
+      { id: 'a', text: 'Queued', status: 'queued', moveDownToken: 'b' },
+      { id: 'b', text: 'Compact', status: 'queued', canSendNow: false, moveUpToken: 'a' },
       { id: 'c', text: 'On its way', status: 'delivering', canSendNow: true },
-      { id: 'd', text: 'Stopped', status: 'failed', canSendNow: true },
+      {
+        id: 'd',
+        text: '[mikka-file:11111111-1111-4111-8111-111111111111:notes.txt]\n\nStopped',
+        status: 'failed',
+        canSendNow: true,
+        moveUpToken: 'c',
+        moveDownToken: 'e',
+      },
+      { id: 'e', text: '[mikka-file:11111111-1111-4111-8111-111111111111:only.txt]', status: 'failed' },
     ] as const
-    const props = { items, onCancel: vi.fn(), onSteerNow: vi.fn(), onClearAll: vi.fn() }
+    const props = {
+      items,
+      onMove: vi.fn(),
+      onEdit: vi.fn(),
+      onCancel: vi.fn(),
+      onSteerNow: vi.fn(),
+      onClearAll: vi.fn(),
+    }
     const tree = renderRoot(() => AgentSteeringBar(props))
     expect(collectText(tree)).toContain('Sending…')
-    expect(collectText(tree)).toContain('Delivery failed')
+    const warning = findAll(tree, (el) => el.props?.['aria-label'] === 'Delivery not confirmed')
+    expect(warning).toHaveLength(2)
+    expect(warning[0].props?.title).toBe('Delivery not confirmed')
+    expect(writeText).not.toHaveBeenCalled()
+    const copyBtns = findAll(tree, (el) => el.props?.['aria-label'] === 'Copy message')
+    expect(copyBtns).toHaveLength(2)
+    callHandler(copyBtns[0], 'onClick')
+    expect(writeText).toHaveBeenCalledWith('Stopped')
+    callHandler(copyBtns[1], 'onClick')
+    expect(writeText).toHaveBeenLastCalledWith('[mikka-file:11111111-1111-4111-8111-111111111111:only.txt]')
+    expect(props.onMove).not.toHaveBeenCalled()
+    expect(props.onEdit).not.toHaveBeenCalled()
+    expect(props.onSteerNow).not.toHaveBeenCalled()
+    expect(props.onCancel).not.toHaveBeenCalled()
     expect(collectText(tree)).not.toContain('Steer now')
     expect(collectText(tree)).not.toContain('Clear all')
+    expect(findAll(tree, (el) => el.type === 'mock-dropdown')).toHaveLength(2)
+    expect(findAll(tree, (el) => el.props?.['aria-label'] === 'Edit queued message')).toHaveLength(2)
     const cancel = findAll(tree, (el) => el.props?.['aria-label'] === 'Cancel queued message')
     expect(cancel).toHaveLength(2)
     callHandler(cancel[1], 'onClick')

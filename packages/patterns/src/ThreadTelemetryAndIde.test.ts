@@ -1026,12 +1026,16 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
       'Copy sandbox path',
       'Copy git checkout',
       'Messages',
+      'Tools',
+      'Skills',
     ] as const
     for (const key of keys) {
       const value = i18n.t(key, { ns: 'inspector' })
       expect(value).not.toBe('')
       expect(value).not.toMatch(/会话|对话|\bRuns?\b|Work item|Conversation/i)
     }
+    expect(i18n.t('Tools', { ns: 'inspector' })).toBe('工具')
+    expect(i18n.t('Skills', { ns: 'inspector' })).toBe('技能')
     expect(i18n.t('Connected subscription', { ns: 'settings' })).toBe('已连接订阅')
     expect(i18n.t('Copy', { ns: 'settings' })).toBe('复制')
     expect(i18n.t('{{count, number}} calls', { ns: 'inspector', count: 1, lng: 'en' })).toBe('1 call')

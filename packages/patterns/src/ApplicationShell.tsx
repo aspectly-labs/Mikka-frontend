@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useNavigate, useLocation, useMatches, useRouter } from '@tanstack/react-router'
 import { Auth, BrowserLogin, LOADING_FALLBACK } from './AuthControls'
@@ -20,7 +20,7 @@ import { SplitView } from '@mikka/ui'
 import { SendKeyContext } from './usePersonalPreferences'
 import { Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
 import { WorkspaceScreen } from './WorkspaceScreen'
-import { WorkerSetup } from './WorkerSetup'
+import { FactoryAssignmentNotice, roles, useWorkspaceWorkers, workerSetupStatus } from './WorkerSetup'
 import { isWorkAreaAccessDenied } from './workAreaModel'
 import { FactoryIconRail } from './FactoryIconRail'
 import { NavigationSidebar } from './NavigationSidebar'
@@ -28,15 +28,22 @@ import { useScheduleActions } from './schedule'
 import {
   useWorkspaceController,
   useWorkspaceTabs,
-  type Drafts,
   type ScheduleActions,
-  type SetDrafts,
   type TabState,
 } from './useWorkspaceController'
 import { DesktopOffline } from './DesktopOffline'
+import {
+  nextSavedDrafts,
+  useWorkspaceDrafts,
+  WorkspaceSwitch,
+  type Drafts,
+  type SetDrafts,
+} from './workspaceDrafts'
 import { WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceRunningNowPill } from './RunningNowPill'
 import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
+
+const Onboarding = lazy(() => import('./WorkerOnboarding'))
 
 type SessionProps = { enterScope(scope: string, signal: AbortSignal): Promise<void> }
 
@@ -108,6 +115,7 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
   const slug = useMatches({ select: (matches) => (matches.at(-1)?.params as { slug?: string })?.slug })
   const client = useQueryClient()
   const navigate = useNavigate()
+  const [saved, setSaved] = useState<Record<string, Drafts>>({})
   const expectedUser = useRef<string | null>(null)
   const session = useQuery({
     queryKey: ['account'],
@@ -119,6 +127,7 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
         throw new Error('The active account did not match the login response')
       if (current) await enterScope(workspaceScope(current), signal)
       signal.throwIfAborted()
+      if (!current) setSaved({})
       expectedUser.current = null
       return current
     },
@@ -154,8 +163,10 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
       <Notice error={session.error} retry={session.refetch} />
     </main>
   )
+  if (isWorkAreaAccessDenied(session.error) && Object.keys(saved).length) setSaved({})
   if (session.isPending) return LOADING_FALLBACK
   async function signedIn(user: string) {
+    setSaved({})
     void client.cancelQueries()
     client.setQueryData(['account'], null)
     expectedUser.current = user
@@ -167,7 +178,13 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
   if (!account || !scope || isWorkAreaAccessDenied(session.error))
     return failure ?? <Auth siteOnly={siteOnly} done={signedIn} />
   return (
-    <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
+    <WorkspaceState
+      key={scope}
+      scope={scope}
+      workspace={account.workspace.id}
+      saved={saved}
+      setSaved={setSaved}
+    >
       {(drafts, setDrafts, scheduleActions, tabState) =>
         failure ??
         (slug || tabState.linkedWorkspace !== undefined ? (
@@ -179,19 +196,53 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
             drafts={drafts}
           />
         ) : (
-          <Workspace
-            scope={scope}
-            account={account}
-            preferences={preferences}
-            signedIn={signedIn}
-            drafts={drafts}
-            setDrafts={setDrafts}
-            scheduleActions={scheduleActions}
-            tabState={tabState}
-          />
+          <WorkerEntry scope={scope} account={account}>
+            <Workspace
+              scope={scope}
+              account={account}
+              preferences={preferences}
+              signedIn={signedIn}
+              drafts={drafts}
+              setDrafts={setDrafts}
+              scheduleActions={scheduleActions}
+              tabState={tabState}
+            />
+          </WorkerEntry>
         ))
       }
     </WorkspaceState>
+  )
+}
+
+// Factory-specific overrides do not configure the three personal defaults.
+// Admission lasts only for this signed-in workspace. A background refresh
+// after admission must not unmount a live conversation.
+function WorkerEntry({ scope, account, children }: { scope: string; account: Account; children: ReactNode }) {
+  const [entered, enter] = useState(false)
+  const query = useWorkspaceWorkers(scope, account.workspace.id, !entered)
+  const workers = query.data?.workers ?? []
+  const complete = roles.every(({ id, role }) =>
+    workers.some((w) => w.kind === 'builtin' && w.id === id && w.capabilityRole === role && w.enabled),
+  )
+  const status = workerSetupStatus(workers)
+  const ready = query.isSuccess && complete && !status.pending.length && !status.reviewConflict
+  useEffect(() => {
+    if (ready && !query.isFetching) enter(true)
+  }, [ready, query.isFetching])
+  if (entered) return children
+  if (query.isPending || ready) return LOADING_FALLBACK
+  return (
+    <Suspense fallback={LOADING_FALLBACK}>
+      <Onboarding
+        scope={scope}
+        account={account}
+        workers={workers}
+        status={status}
+        error={query.error}
+        incomplete={!complete}
+        retry={() => void query.refetch()}
+      />
+    </Suspense>
   )
 }
 
@@ -199,10 +250,14 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
 function WorkspaceState({
   scope,
   workspace,
+  saved,
+  setSaved,
   children,
 }: {
   scope: string
   workspace: string
+  saved: Record<string, Drafts>
+  setSaved: React.Dispatch<React.SetStateAction<Record<string, Drafts>>>
   children: (
     drafts: Drafts,
     setDrafts: SetDrafts,
@@ -210,14 +265,29 @@ function WorkspaceState({
     tabState: TabState,
   ) => React.ReactNode
 }) {
-  const [drafts, setDrafts] = useState<Drafts>({})
+  const { drafts, setDrafts } = useWorkspaceDrafts(
+    saved[scope],
+    Object.keys(saved).some((key) => key !== scope),
+  )
+  // Consume the snapshot once so clearing or sending a restored draft cannot resurrect it.
+  useEffect(() => {
+    setSaved((previous) => {
+      if (!previous[scope]) return previous
+      const next = { ...previous }
+      delete next[scope]
+      return next
+    })
+  }, [scope, setSaved])
+  function switchWorkspace(sameAccount: boolean) {
+    setSaved((previous) => nextSavedDrafts(previous, scope, drafts, sameAccount))
+  }
   const scheduleActions = useScheduleActions(scope, workspace)
   const tabState = useWorkspaceTabs(scope, workspace, drafts)
   return (
-    <>
+    <WorkspaceSwitch value={switchWorkspace}>
       {tabState.workAreas.editors}
       {children(drafts, setDrafts, scheduleActions, tabState)}
-    </>
+    </WorkspaceSwitch>
   )
 }
 
@@ -257,6 +327,7 @@ function Workspace({
   const nav = <NavigationSidebar scope={scope} account={account} ctrl={ctrl} />
   const runningNow = (
     <WorkspaceRunningNowPill
+      factories={ctrl.factories}
       botId={ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryId}
       ready={!ctrl.factoryResolving}
       scope={scope}
@@ -283,15 +354,18 @@ function Workspace({
         >
           <main className="flex h-full min-w-0 flex-col text-foreground">
             <WorkspaceHeader scope={scope} ctrl={ctrl} trailing={runningNow} />
-            {!ctrl.factoryResolving && !ctrl.threadId && !tabState.resource && ctrl.active !== 'settings' && (
-              <WorkerSetup
-                factoryId={ctrl.activeFactoryBot?.id}
+            {ctrl.active === 'factory' && !ctrl.factoryResolving && ctrl.activeFactoryBot && (
+              <FactoryAssignmentNotice
                 scope={scope}
                 workspaceId={ctrl.workspace}
+                factoryId={ctrl.activeFactoryBot.id}
                 open={(id) => ctrl.openSettingsSection('workers', id)}
               />
             )}
-            <div className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background">
+            <div
+              inert={ctrl.session.isPending && !ctrl.session.isPaused}
+              className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background"
+            >
               <SendKeyContext value={preferences.sendKey}>
                 <WorkspaceScreen
                   scope={scope}

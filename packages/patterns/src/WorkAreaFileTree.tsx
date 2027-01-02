@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import type { ThreadFileStatus } from '@mikka/client'
 import { Button, Disclosure, SegmentedControl } from '@mikka/ui'
 import { File, FileCode2, FileJson, FileSpreadsheet, FileText, Folder, FolderOpen, Image } from 'lucide-react'
-import { FileStatusBadge, threadFileStatusLabel } from './DiffViewer'
+import { renderFileStatusBadge, threadFileStatusLabel } from './DiffFileContent'
+import { FileStatusBadge } from './DiffViewer'
 import {
   buildFileTree,
   detectLanguageFromPath,
@@ -166,14 +167,13 @@ function FileTreeBranch({
                   </span>
                 }
               >
-                <div className="work-area-tree-branch">
+                <div className="ml-3 flex flex-col gap-0.5 border-l pl-2">
                   <FileTreeBranch nodes={node.children} activePath={activePath} onSelectFile={onSelectFile} />
                 </div>
               </Disclosure>
             </li>
           )
         }
-        const statusLabel = threadFileStatusLabel(node.status)
         return (
           <li key={'file:' + node.path + ':' + node.status} data-slot="file-tree-file">
             <Button
@@ -188,15 +188,12 @@ function FileTreeBranch({
                 {node.name}
               </span>
               <span className="sr-only">{node.path}</span>
-              <span
-                data-slot="file-tree-status"
-                data-status={node.status}
-                title={statusLabel}
-                className="work-area-tree-status"
-              >
-                <span aria-hidden="true">{STATUS_SHORT_CODE[node.status]}</span>
-                <span className="sr-only">{statusLabel}</span>
-              </span>
+              {renderFileStatusBadge(
+                node.status,
+                threadFileStatusLabel(node.status),
+                'file-tree-status',
+                STATUS_SHORT_CODE[node.status],
+              )}
             </Button>
           </li>
         )

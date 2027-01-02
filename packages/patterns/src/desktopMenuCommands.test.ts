@@ -364,18 +364,15 @@ describe('resolveActiveFactory and resolveDefaultView (Home -> inbox, Factory ->
   it('resolves Thread-only tab titles in en and zh-CN with zero Run terminology', async () => {
     const { i18n } = await import('@mikka/i18n')
     const { QueryClient } = await import('@tanstack/react-query')
-    const { resolveViewTitle } = await import('./desktopMenuCommands')
+    const { resolveTabLabels } = await import('./desktopMenuCommands')
     const client = new QueryClient()
-
+    const labels = () =>
+      resolveTabLabels(['new', 'new:draft-1', 'threads', 'pulls'], {}, undefined, [], 's', client).map(
+        (tab) => tab.label,
+      )
     await i18n.changeLanguage('en')
-    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('New chat')
-    expect(resolveViewTitle('new:draft-1', {}, undefined, [], 's', client)).toBe('New chat')
-    expect(resolveViewTitle('threads', {}, undefined, [], 's', client)).toBe('Threads')
-    expect(resolveViewTitle('pulls', {}, undefined, [], 's', client)).toBe('Pull requests')
-
+    expect(labels()).toEqual(['New chat', 'New chat', 'Threads', 'Pull requests'])
     await i18n.changeLanguage('zh-CN')
-    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('新建线程')
-    expect(resolveViewTitle('threads', {}, undefined, [], 's', client)).toBe('线程')
-    expect(resolveViewTitle('pulls', {}, undefined, [], 's', client)).toBe('PR')
+    expect(labels()).toEqual(['新建线程', '新建线程', '线程', 'PR'])
   })
 })

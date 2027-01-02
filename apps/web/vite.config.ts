@@ -25,10 +25,10 @@ const CODE_SPLITTING_GROUPS = [
     test: /node_modules\/(react\/|react-dom\/|scheduler\/|@ui-sdk\/react\/dist\/(?!(?:file-input|trigger-menu)\.js$))/,
     priority: 20,
   },
-  // On-demand Composer & power features (composer, mentions search, slash merger, attachments upload, dictation, thread composer).
+  // On-demand Composer & power features (composer, mentions search, slash merger, attachments upload, dictation, thread composer, queue-vs-steer bar).
   {
     name: 'composer-power',
-    test: /packages\/(?:client\/src\/composer-api\.ts|patterns\/src\/(?:ai-elements\/prompt-input|Composer(?:Toolbar|PowerLazy|Attachments|AttachmentsRuntime|Dictation|DictationRuntime)?|useComposerController|composerTriggers|WorkComposer|useThreadQueue)\.tsx?)$/,
+    test: /packages\/(?:client\/src\/composer-api\.ts|patterns\/src\/(?:ai-elements\/prompt-input|AgentSteeringBar|Composer(?:Toolbar|PowerLazy|Attachments|AttachmentsRuntime|Dictation|DictationRuntime)?|useComposerController|composerTriggers|WorkComposer|useThreadQueue)\.tsx?)$/,
     includeDependenciesRecursively: false,
     priority: 15,
   },
@@ -49,7 +49,7 @@ const CODE_SPLITTING_GROUPS = [
   // ADR 0007: Plugins, App Store, MCP management, Developer API, and BYOK Model Keys load lazily.
   {
     name: 'SettingsPlugins',
-    test: /packages\/(?:client\/src\/(?:plugins|plugins-shared|plugins-api|developer-api|model-keys-api)\.ts|patterns\/src\/(?:ComposerConnectorsPill\.tsx|settings\/(?:pluginsClient\.ts|(?:ComposioStoreSection|ComposioAppModal|ComposioAppSections|TelegramCard|McpAddModal|McpJsonImport|McpServerDrawer|McpWorkspaceDrawer|McpServersSection|McpRegistrySection|SkillsManualModal|SkillsMcpPanel|SkillsMcpSections|DeveloperApiPanel|AccessTokensPanel|ServiceIdentitiesTab|ApiReferenceTab|ModelApiKeysSection|ModelApiKeyModal)\.tsx)))$/,
+    test: /packages\/(?:i18n\/src\/settings-plugins\.ts|client\/src\/(?:plugins|plugins-shared|plugins-api|developer-api|model-keys-api)\.ts|patterns\/src\/(?:ComposerConnectorsPill\.tsx|settings\/(?:pluginsClient\.ts|(?:ComposioStoreSection|ComposioAppModal|ComposioAppSections|TelegramCard|McpAddModal|McpJsonImport|McpServerDrawer|McpWorkspaceDrawer|McpServersSection|McpRegistrySection|SkillsManualModal|SkillsMcpPanel|SkillsMcpSections|DeveloperApiPanel|AccessTokensPanel|ServiceIdentitiesTab|ApiReferenceTab|ModelApiKeysSection|ModelApiKeyModal)\.tsx)))$/,
     includeDependenciesRecursively: false,
     priority: 15,
   },
@@ -70,7 +70,7 @@ const CODE_SPLITTING_GROUPS = [
   // Group small lazy entries by feature without pulling their shared imports into the feature.
   {
     name: 'thread-inspector',
-    test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|ThreadTelemetryBadge|threadTelemetryModel|WorkerStepPane|Inspector(?:Diff|Files|Overview|Pulls)Tab|InteractiveDiffHelpers|DiffViewer|DiffFileContent|DiffHunkView|DiffReviewBatch|DiffFileRevertModal|WorkspaceGitUndoBanner|diffReviewHelpers|Sandbox(?:Inspector|MachineCard|TerminalStream)|sandboxTerminalModel|OpenInIdeMenu|openInIdeModel|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx?|client\/src\/(?:task-review|thread-telemetry|desktop-shell|workspace-git)\.ts)$/,
+    test: /packages\/(?:i18n\/src\/inspector-pulls\.ts|patterns\/src\/(?:ThreadInspectorTabs|ThreadTelemetryBadge|threadTelemetryModel|WorkerStepPane|Inspector(?:Diff|Files|Overview|Pulls)Tab|InteractiveDiffHelpers|DiffViewer|DiffFileContent|DiffHunkView|DiffReviewBatch|DiffFileRevertModal|WorkspaceGitUndoBanner|diffReviewHelpers|Sandbox(?:Inspector|MachineCard|TerminalStream)|sandboxTerminalModel|OpenInIdeMenu|openInIdeModel|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx?|client\/src\/(?:task-review|thread-telemetry|desktop-shell|workspace-git)\.ts)$/,
     includeDependenciesRecursively: false,
   },
   {

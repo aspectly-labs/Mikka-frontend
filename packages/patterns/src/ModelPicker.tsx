@@ -39,7 +39,9 @@ export function ModelPicker({
       disabled={disabled}
       change={change}
     >
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 truncate" title={label}>
+        {label}
+      </span>
       <ChevronDown />
     </Picker>
   )
@@ -79,6 +81,7 @@ export function EffortPicker({
   const names = useEffortNames()
   if (!capabilities?.efforts.length) return null
   const selected = value ?? capabilities.defaultEffort
+  const effortLabel = selected ? (names[selected] ?? selected) : t('Default effort')
   return (
     <Picker
       label={t('Reasoning effort')}
@@ -90,7 +93,9 @@ export function EffortPicker({
       ]}
       change={(effort) => change(effort === 'default' ? undefined : effort)}
     >
-      <span className="truncate">{selected ? (names[selected] ?? selected) : t('Default effort')}</span>
+      <span className="min-w-0 truncate" title={effortLabel}>
+        {effortLabel}
+      </span>
       <ChevronDown />
     </Picker>
   )
@@ -131,12 +136,19 @@ export function useForemanMenu(
   const selection = foremanSelection(models.data, changed ? null : choice, expectedUnavailableDeviceId)
   const loaded = models.isSuccess && models.fetchStatus === 'idle'
   const ready = loaded && selection.available
-  const notice = loaded && !selection.available && (!selection.local || selection.problem) && (
+  const hasChoice = selection.options.some(selection.canPick)
+  const issue = changed
+    ? 'The chat account changed. Choose an account to send this draft.'
+    : selection.problem
+  const prompt =
+    selection.local && (selection.device || !hasChoice)
+      ? 'Device unavailable. Check the connection.'
+      : hasChoice
+        ? 'Choose a model to send your message.'
+        : 'No models available.'
+  const notice = loaded && !selection.available && (
     <p role="status" className="text-sm text-muted-foreground">
-      {changed
-        ? t('The chat account changed. Choose an account to send this draft.')
-        : selection.problem && t(selection.problem)}{' '}
-      {!selection.local && <RecoveryAction action="models" />}
+      {t(issue ?? prompt)} {!selection.local && !hasChoice && <RecoveryAction action="models" />}
     </p>
   )
   return {
@@ -200,9 +212,7 @@ export function ForemanModelPicker({
       <ModelPicker
         label={
           selected
-            ? device && blocked(selected)
-              ? t('Device unavailable')
-              : label(selected)
+            ? label(selected)
             : menu.deviceChanged
               ? t('Choose model')
               : menu.problem
@@ -215,7 +225,7 @@ export function ForemanModelPicker({
           id: option.id,
           label: label(option),
           brand: option.route?.source === 'device' ? undefined : modelBrand(option),
-          disabled: blocked(option) || (selected?.id === option.id && blocked(selected)),
+          disabled: !menu.canPick(option),
         }))}
         disabled={locked || !options.length}
         change={(id) => {
@@ -415,7 +425,7 @@ export function useWorkerPicker(
       side="top"
       trigger={
         <>
-          <span className="truncate">
+          <span className="min-w-0 truncate" title={`${title} · ${model}`}>
             {title} · {model}
           </span>
           {effort && <span className="shrink-0 text-xs">{effort}</span>}

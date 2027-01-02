@@ -100,6 +100,7 @@ import {
   resolveStageWorker,
   summarizeBlueprintEdgeLabel,
 } from './blueprintMeta'
+import { BlueprintRunsList } from './BlueprintRuns'
 import { BlueprintInspector } from './BlueprintInspector'
 import { Notice } from './controls'
 
@@ -251,8 +252,32 @@ beforeEach(async () => {
   queryResults.set('factoryWorkers', { data: { workers: SAMPLE_WORKERS } satisfies FactoryWorkersData })
 })
 
+it('opens Bot home from a direct Blueprint answer and preserves its return target', () => {
+  const homeBotId = '88888888-8888-4888-8888-888888888888'
+  const open = vi.fn()
+  const tree = BlueprintRunsList({
+    runs: [
+      { ...SAMPLE_BLUEPRINTS.recentRuns[0], issueId: null, homeBotId, workerId: null, workStatus: 'done' },
+    ],
+    stageNames: new Map(),
+    workers: [],
+    showStage: false,
+    onOpenThread: open,
+  })
+  const targets: unknown[] = []
+  walk(tree, (el) => {
+    if (el.type === Button) {
+      targets.push(el.props?.['data-thread-view'])
+      ;(el.props!.onClick as () => void)()
+    }
+  })
+  expect(targets).toEqual(['bot:' + homeBotId])
+  expect(open).toHaveBeenCalledWith('bot:' + homeBotId)
+})
+
 describe('stage worker bindings', () => {
-  it('keeps an unconfigured worker distinct from the Mikka foreman', () => {
+  it('keeps an unconfigured worker distinct from the Mikka foreman', async () => {
+    await i18n.loadLanguages('zh-CN')
     const worker = SAMPLE_WORKERS[1]!
     const translate = (key: string) => key
     const unconfigured = { ...worker, routing: SAMPLE_WORKERS[0].routing }

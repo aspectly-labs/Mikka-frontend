@@ -1,5 +1,5 @@
-import { i18n } from '@mikka/i18n'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { i18n, loadI18nNamespace } from '@mikka/i18n'
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { Button, Input } from '@mikka/ui'
 
 let lang: 'zh-CN' | 'en' = 'zh-CN'
@@ -10,6 +10,8 @@ vi.mock('react-i18next', () => ({
 }))
 
 import { DeviceReview } from './DeviceAuthorization'
+
+beforeAll(() => loadI18nNamespace('auth'))
 
 beforeEach(() => {
   lang = 'zh-CN'

@@ -31,19 +31,10 @@ export function formatStepProgress(completed?: number, total?: number): string |
 
 export function ProgressRing({ value = 0, tone = 'working', mode = 'pie' }: ProgressRingProps) {
   const fraction = clampProgressFraction(value)
-
-  if (mode === 'spinning') {
-    return (
-      <svg
-        data-slot="progress-ring"
-        data-mode="spinning"
-        data-tone={tone}
-        className="mikka-progress-ring"
-        viewBox="0 0 14 14"
-        width="14"
-        height="14"
-        aria-hidden="true"
-      >
+  const dash = `${(PIE_CIRCUMFERENCE * fraction).toFixed(2)} ${PIE_CIRCUMFERENCE.toFixed(2)}`
+  const body =
+    mode === 'spinning' ? (
+      <>
         <circle
           cx="7"
           cy="7"
@@ -60,81 +51,55 @@ export function ProgressRing({ value = 0, tone = 'working', mode = 'pie' }: Prog
           strokeWidth="1.6"
           strokeLinecap="round"
         />
-      </svg>
-    )
-  }
-
-  if (mode === 'waiting') {
-    return (
-      <svg
-        data-slot="progress-ring"
-        data-mode="waiting"
-        data-tone={tone}
-        className="mikka-progress-ring"
-        viewBox="0 0 14 14"
-        width="14"
-        height="14"
-        aria-hidden="true"
-      >
+      </>
+    ) : mode === 'waiting' ? (
+      <>
         <circle cx="7" cy="7" r="5.75" fill="currentColor" fillOpacity="0.16" />
         <circle cx="7" cy="7" r="5.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
         <circle cx="7" cy="7" r="2" fill="currentColor" />
-      </svg>
+      </>
+    ) : mode === 'dashed' ? (
+      <circle
+        cx="7"
+        cy="7"
+        r="5.75"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeDasharray="2 1.8"
+        strokeOpacity="0.65"
+      />
+    ) : (
+      <>
+        <circle cx="7" cy="7" r="5.75" fill="none" stroke="currentColor" strokeWidth="1.35" />
+        {fraction > 0 && (
+          <circle
+            cx="7"
+            cy="7"
+            r={PIE_RADIUS}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={PIE_RADIUS * 2}
+            strokeDasharray={dash}
+            transform="rotate(-90 7 7)"
+          />
+        )}
+      </>
     )
-  }
 
-  if (mode === 'dashed') {
-    return (
-      <svg
-        data-slot="progress-ring"
-        data-mode="dashed"
-        data-tone={tone}
-        className="mikka-progress-ring"
-        viewBox="0 0 14 14"
-        width="14"
-        height="14"
-        aria-hidden="true"
-      >
-        <circle
-          cx="7"
-          cy="7"
-          r="5.75"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeDasharray="2 1.8"
-          strokeOpacity="0.65"
-        />
-      </svg>
-    )
-  }
-
-  const dash = `${(PIE_CIRCUMFERENCE * fraction).toFixed(2)} ${PIE_CIRCUMFERENCE.toFixed(2)}`
   return (
     <svg
       data-slot="progress-ring"
-      data-mode="pie"
+      data-mode={mode}
       data-tone={tone}
-      data-progress={fraction.toFixed(2)}
-      className="mikka-progress-ring"
+      data-progress={mode === 'pie' ? fraction.toFixed(2) : undefined}
+      className="mikka-progress-ring tone-text shrink-0 text-muted-foreground"
       viewBox="0 0 14 14"
       width="14"
       height="14"
       aria-hidden="true"
     >
-      <circle cx="7" cy="7" r="5.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      {fraction > 0 && (
-        <circle
-          cx="7"
-          cy="7"
-          r={PIE_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={PIE_RADIUS * 2}
-          strokeDasharray={dash}
-          transform="rotate(-90 7 7)"
-        />
-      )}
+      {body}
     </svg>
   )
 }

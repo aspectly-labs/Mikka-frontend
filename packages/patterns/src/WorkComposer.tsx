@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isDesktop, type Account, type Bot, type Detail } from '@mikka/client'
 import { Composer, useComposerOnline, type Draft } from './Composer'
+import type { AttachmentTarget } from './ComposerAttachments'
 import { AgentSteeringBar } from './AgentSteeringBar'
 import { useConversationPane } from './ConversationPanes'
 import { ForemanModelPicker, useForemanMenu, useWorkerPicker } from './ModelPicker'
@@ -73,6 +74,7 @@ function WorkComposerDock({
       <AgentSteeringBar
         items={queue.items}
         onSteerNow={queue.onSteerNow}
+        onMove={queue.onMove}
         onEdit={queue.onEdit}
         onCancel={queue.onCancel}
         onClearAll={queue.onClearAll}
@@ -126,8 +128,25 @@ function WorkComposerModels({
   )
 }
 
-export function WorkComposer(props: WorkComposerProps) {
-  const { liveRepo, scope, account, bots, draft, update, state, view, working } = props
+function threadUploadScope({ thread, foreman }: Detail): AttachmentTarget | undefined {
+  if (foreman?.target === 'foreman') {
+    if (thread.detail.botId) return { kind: 'foreman', id: thread.detail.botId, threadId: thread.threadId }
+    return
+  }
+  if (thread.latestRunId) return { kind: 'thread', id: thread.latestRunId }
+}
+
+export function WorkComposer({
+  liveRepo,
+  scope,
+  account,
+  bots,
+  draft,
+  update,
+  state,
+  view,
+  working,
+}: WorkComposerProps) {
   const online = useComposerOnline()
   const pane = useConversationPane()
   const { thread } = view
@@ -163,9 +182,7 @@ export function WorkComposer(props: WorkComposerProps) {
       workspaceId={account.workspace.id}
       botId={thread.detail.botId ?? undefined}
       bots={bots}
-      attachmentScope={
-        !files && !isForemanTarget && latestRunId ? { kind: 'thread', id: latestRunId } : undefined
-      }
+      attachmentScope={!files && action ? threadUploadScope(view) : undefined}
       fileTarget={
         !isDesktop() && steer && liveRepo && latestRunId && !draft.attachments?.length
           ? { ...liveRepo, runId: latestRunId }
@@ -188,9 +205,7 @@ export function WorkComposer(props: WorkComposerProps) {
       onSlashAction={(slashAction) =>
         slashAction.kind === 'new' ? void pane.open?.('new') : slash.run(slashAction)
       }
-      sendDisabled={
-        !worker.ready || (!!target && !menu.ready) || (isForemanTarget && !!draft.attachments?.length)
-      }
+      sendDisabled={!worker.ready || (!!target && !menu.ready)}
       dock={
         <WorkComposerDock
           menuNotice={menu.notice}

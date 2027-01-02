@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
-import { Button } from '@mikka/ui'
 import type { Account, Bot, Detail } from '@mikka/client'
 import { lostConnection } from './SendFailure'
 import type { Draft } from './Composer'
@@ -82,19 +81,18 @@ function renderThreadMessageList(
   const isEmpty = !rows.length && !hasActivity && projection.flow.outcome !== 'delivery'
   const latestAssistantIdx = findLatestAssistantIndex(rows)
   return (
-    <Conversation label={t('Thread messages')} viewport={state.log} streaming={working}>
-      {before && (
-        <ConversationItem messageId="older">
-          <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
-            {t('Load earlier messages')}
-          </Button>
-        </ConversationItem>
-      )}
-      {!!older.error && (
-        <ConversationItem messageId="error">
-          <Notice error={older.error} />
-        </ConversationItem>
-      )}
+    <Conversation
+      positionKey={scope + ':thread:' + thread.threadId}
+      label={t('Thread messages')}
+      onReady={state.setLog}
+      streaming={working}
+      earlier={{
+        cursor: before ? JSON.stringify(before) : undefined,
+        loading: older.isPending,
+        error: older.error,
+        load: () => before && older.mutate(before),
+      }}
+    >
       {rows.map((item, i) => {
         const id = item.id ?? item.delivery?.turnRunId ?? item.from + ':' + i
         if (item.childThreadId)
@@ -159,12 +157,14 @@ function renderThreadMessageList(
               <QuotaRecovery key={state.quota.paused.runId} recovery={state.quota} />
             </Suspense>
           ) : (
-            <ThreadStreamStatus
-              thread={thread}
-              isEmpty={isEmpty}
-              working={working && !showComposer}
-              error={lostConnection(reply.error) ? stop.error : (reply.error ?? stop.error)}
-            />
+            <>
+              <ThreadStreamStatus thread={thread} isEmpty={isEmpty} working={working && !showComposer} />
+              {reply.error && !lostConnection(reply.error) ? (
+                <Notice sendFailure error={reply.error} />
+              ) : (
+                <Notice error={stop.error} />
+              )}
+            </>
           )}
         </div>
       </ConversationItem>

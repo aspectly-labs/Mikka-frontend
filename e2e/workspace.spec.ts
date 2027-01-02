@@ -290,6 +290,8 @@ async function mockWorkspace(
     startInTeam?: boolean
     chatEnabled?: boolean
     withExtraBot?: boolean
+    repositoryKeys?: string[]
+    configuredRepositoryKeys?: string[]
     linearEnabled?: boolean
     threadStatus?: string
     failureCategory?: string
@@ -319,7 +321,8 @@ async function mockWorkspace(
       ? {
           id: '00000000-0000-4000-8000-000000000090',
           name: '生产构建环境',
-          repositoryKeys: ['aspectly-labs/Mikka-frontend'],
+          configuredRepositoryKeys: options.configuredRepositoryKeys,
+          repositoryKeys: options.repositoryKeys ?? ['v2/github.com/aspectly-labs/mikka-frontend'],
         }
       : undefined,
     getCurrentWorkspace: () => current,
@@ -637,6 +640,8 @@ test('only a focused thread at the bottom acknowledges the observed run, preserv
   await expect(unread).toBeVisible()
   await log.hover()
   await page.mouse.wheel(0, -10_000)
+  await expect(button(page, '回到底部')).toBeVisible()
+  await page.reload()
   await expect(button(page, '回到底部')).toBeVisible()
   const focus = () =>
     page.evaluate(() => {
@@ -1228,7 +1233,7 @@ test('a draft entered offline needs an explicit send after reconnect', async ({ 
 
 for (const entry of ['new', 'thread', 'bot'] as const) {
   test(entry + ' keeps the failed message and retries only when clicked', async ({ page, context }) => {
-    await mockWorkspace(page)
+    const { actions } = await mockWorkspace(page)
     const sent: Request[] = []
     const isBot = entry === 'bot'
     await page.route(isBot ? '**/mikka/api/agents**' : '**/mikka/api/rpc', async (route) => {
@@ -1265,6 +1270,23 @@ for (const entry of ['new', 'thread', 'bot'] as const) {
     await expect(failure).toContainText('网络连接已断开')
     await expect(failure.locator('svg')).toBeVisible()
     await expect(input).toHaveValue('继续')
+    if (entry === 'thread') {
+      const switcher = button(page, '切换工作区')
+      const warning = page.getByText('请先处理当前工作区的草稿。')
+      await switcher.click()
+      await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+      await expect(warning).toBeVisible()
+      await switcher.click()
+      await page.getByRole('menuitem', { name: '创建工作区' }).click()
+      await page.getByLabel('工作区名称').fill('新工作区')
+      await expect(warning).toHaveCount(0)
+      await button(page, '创建').click()
+      await expect(warning).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(input).toHaveValue('继续')
+      expect(actions).not.toContain('workspace.switchWorkspace')
+      expect(actions).not.toContain('workspace.createWorkspace')
+    }
     const retry = failure.getByRole('button', { name: '重试', exact: true })
     await context.setOffline(true)
     await expect(retry).toBeDisabled()
@@ -1301,7 +1323,8 @@ test('a new thread can be rate limited without losing the request', async ({ pag
   const input = page.getByLabel('消息', { exact: true })
   await input.fill('校对文档')
   await button(page, '发送').click()
-  await expect(page.getByText('请求过于频繁，请稍后重试')).toBeVisible()
+  const failure = page.getByRole('alert').filter({ hasText: '请求过于频繁，请稍后重试' })
+  await expect(failure.locator('svg.lucide-circle-alert')).toBeVisible()
   await expect(input).not.toBeEditable()
   await expect(input).toHaveValue('校对文档')
   await page.context().setOffline(true)
@@ -1395,7 +1418,12 @@ test('a new thread retries the same Eve request and never dispatches a task', as
 test('a new thread binds its only matching factory and sends once without asking for a mode or task', async ({
   page,
 }) => {
-  const { actions } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
+  const repositoryKeys = ['v2/github.com/team/api', 'v2/github.com/team/web']
+  const { actions } = await mockWorkspace(page, true, undefined, {
+    withExtraBot: true,
+    repositoryKeys,
+    configuredRepositoryKeys: [...repositoryKeys, 'v2/github.com/team/docs'],
+  })
   const { promise: pending, resolve: complete } = deferred()
   const starts: Request[] = []
   const dispatches: Request[] = []
@@ -1433,8 +1461,7 @@ test('a new thread binds its only matching factory and sends once without asking
   await expect(composer.getByText(/独立线程|同时创建任务/)).toHaveCount(0)
   await expect(composer.locator('[data-slot="composer-shortcut-hint"], .composer-examples')).toHaveCount(0)
   await expect(composer.getByLabel('环境', { exact: true })).toHaveCount(0)
-  await composer.getByLabel('仓库').click()
-  await page.getByRole('option', { name: 'aspectly-labs/Mikka-frontend' }).click()
+  await expect(composer.getByRole('button', { name: '仓库 · 2 个仓库' })).toBeVisible()
   const tabs = page.locator('[data-slot="workspace-tab"]')
   const draftCount = await tabs.count()
   await input.fill('  核对构建状态  ')
@@ -1462,12 +1489,175 @@ test('a new thread binds its only matching factory and sends once without asking
       botId: bot.id,
       foremanModel: { id: deepSeekModel.id },
       environmentId: '00000000-0000-4000-8000-000000000090',
-      repositoryKey: 'aspectly-labs/Mikka-frontend',
+      repositoryKeys,
     },
   ])
   expect(dispatches).toEqual([])
   expect(actions).not.toContain('issues.createTaskOnly')
   expect(actions).not.toContain('issues.getDispatchedTaskReceipt')
+})
+
+test('new chat narrows the Factory repositories by keyboard and requires a primary for a PR', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const repositoryKeys = ['v2/github.com/team/api', 'v2/github.com/team/web']
+  await mockWorkspace(page, true, undefined, {
+    withExtraBot: true,
+    repositoryKeys: [repositoryKeys[0]],
+    configuredRepositoryKeys: repositoryKeys,
+  })
+  await page.goto('/?view=new')
+  const composer = page.locator('[data-slot="composer"]')
+  await composer.getByLabel('消息', { exact: true }).fill('同步接口')
+  const trigger = composer.getByRole('button', { name: /^仓库 · / })
+  await expect(trigger).toHaveText('team/api')
+  await trigger.press('Enter')
+  const api = page.getByRole('menuitemcheckbox', { name: 'team/api', exact: true })
+  const web = page.getByRole('menuitemcheckbox', { name: 'team/web', exact: true })
+  await expect(api).toBeChecked()
+  await expect(web).not.toBeChecked()
+  await web.press('Space')
+  await expect(web).toBeChecked()
+  await api.press('Space')
+  await expect(trigger).toHaveText('team/web')
+  await expect(web).toBeDisabled()
+  await api.press('Space')
+  await expect(trigger).toHaveText('2 个仓库')
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await composer.getByLabel('交付方式').click()
+  await page.getByRole('option', { name: '创建 PR', exact: true }).click()
+  await expect(button(page, '发送')).toBeDisabled()
+  await expect(page.getByText('请选择主仓库。')).toBeVisible()
+  await trigger.click()
+  await page.getByRole('menuitem', { name: '主仓库', exact: true }).press('ArrowRight')
+  await page.getByRole('menuitemradio', { name: 'team/web', exact: true }).click()
+  await expect(button(page, '发送')).toBeEnabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  const start = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/mikka/api/rpc') && request.postDataJSON().action === 'agents.startThread',
+  )
+  await button(page, '发送').click()
+  expect((await start).postDataJSON().args[0]).toMatchObject({
+    repositoryKeys,
+    repositoryKey: repositoryKeys[1],
+    delivery: 'pull_request',
+  })
+})
+
+test('new chat leaves a demand-only repository out until selected and allows clearing it', async ({
+  page,
+}) => {
+  await mockWorkspace(page, true, undefined, {
+    withExtraBot: true,
+    repositoryKeys: [],
+    configuredRepositoryKeys: ['v2/github.com/team/docs'],
+  })
+  await page.goto('/?view=new')
+  const composer = page.locator('[data-slot="composer"]')
+  await composer.getByLabel('消息', { exact: true }).fill('核对说明')
+  const trigger = composer.getByRole('button', { name: /^仓库 · / })
+  await expect(trigger).toHaveText('0 个仓库')
+  await trigger.click()
+  const docs = page.getByRole('menuitemcheckbox', { name: 'team/docs', exact: true })
+  await docs.click()
+  await expect(trigger).toHaveText('team/docs')
+  await docs.click()
+  await expect(trigger).toHaveText('0 个仓库')
+  await page.keyboard.press('Escape')
+  const start = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/mikka/api/rpc') && request.postDataJSON().action === 'agents.startThread',
+  )
+  await button(page, '发送').click()
+  const input = (await start).postDataJSON().args[0]
+  expect(input).not.toHaveProperty('repositoryKeys')
+  expect(input).not.toHaveProperty('repositoryKey')
+})
+
+test('switching factory resets narrowed multi-repo selection and primary repository cleanly', async ({
+  page,
+}) => {
+  const repositoryKeys = ['v2/github.com/team/api', 'v2/github.com/team/web']
+  const firstEnvId = '00000000-0000-4000-8000-000000000090'
+  const secondEnvId = '00000000-0000-4000-8000-000000000099'
+  const secondBotId = '00000000-0000-4000-8000-000000000077'
+  const secondRepo = 'v2/github.com/team/mobile'
+  await mockWorkspace(page, true, undefined, {
+    withExtraBot: true,
+    repositoryKeys: [repositoryKeys[0]],
+    configuredRepositoryKeys: repositoryKeys,
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === 'bots.listBotEnvironments')
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result: {
+            environments: [
+              {
+                id: firstEnvId,
+                name: '生产构建环境',
+                repositoryKeys: [repositoryKeys[0]],
+                configuredRepositoryKeys: repositoryKeys,
+              },
+              {
+                id: secondEnvId,
+                name: '预发构建环境',
+                repositoryKeys: [secondRepo],
+                configuredRepositoryKeys: [secondRepo],
+              },
+            ],
+          },
+        },
+      })
+    if (action !== 'bots.listBotsForWorkspace') return route.fallback()
+    return route.fulfill({
+      json: {
+        version: 1,
+        ok: true,
+        result: [
+          { ...bot, environmentId: firstEnvId },
+          {
+            ...bot,
+            id: secondBotId,
+            name: '发布检查 Bot',
+            factoryName: '发布检查 Bot',
+            environmentId: secondEnvId,
+            coordinator: false,
+          },
+        ],
+      },
+    })
+  })
+  await page.goto('/?view=new')
+  const composer = page.locator('[data-slot="composer"]')
+  await composer.getByLabel('消息', { exact: true }).fill('切换工厂检查')
+  const trigger = composer.getByRole('button', { name: /^仓库 · / })
+  await trigger.click()
+  await page.getByRole('menuitemcheckbox', { name: 'team/web', exact: true }).click()
+  await page.getByRole('menuitem', { name: '主仓库', exact: true }).press('ArrowRight')
+  await page.getByRole('menuitemradio', { name: 'team/web', exact: true }).click()
+  await expect(trigger).toHaveText('2 个仓库')
+  await composer.getByRole('combobox', { name: '选择工厂', exact: true }).click()
+  await page.getByRole('option', { name: '发布检查 Bot', exact: true }).click()
+  await expect(composer.getByRole('combobox', { name: '仓库', exact: true })).toHaveText('team/mobile')
+  const start = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/mikka/api/rpc') && request.postDataJSON().action === 'agents.startThread',
+  )
+  await button(page, '发送').click()
+  const input = (await start).postDataJSON().args[0]
+  expect(input).toMatchObject({
+    botId: secondBotId,
+    environmentId: secondEnvId,
+    repositoryKeys: [secondRepo],
+  })
+  expect(input).not.toHaveProperty('repositoryKey')
 })
 
 test('the task directory has no secondary launch UI and cannot dispatch as the default Bot', async ({
@@ -1506,7 +1696,10 @@ for (const [label, delivery, needsSpec] of [
       (needsSpec ? ' after approval' : '') +
       ' in place and reuses a single request after disconnect',
     async ({ page }) => {
-      const { actions } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
+      const { actions } = await mockWorkspace(page, true, undefined, {
+        withExtraBot: true,
+        configuredRepositoryKeys: ['v2/github.com/aspectly-labs/mikka-frontend'],
+      })
       const environmentId = '00000000-0000-4000-8000-000000000090'
       const launches: Request[] = []
       const additional = '00000000-0000-4000-8000-000000000091'
@@ -1564,7 +1757,7 @@ for (const [label, delivery, needsSpec] of [
       await expect(page.getByText('请选择这项任务使用的仓库。')).toBeVisible()
       await expect(button(page, '发送')).toBeDisabled()
       await composer.getByRole('combobox', { name: '仓库', exact: true }).click()
-      await page.getByRole('option', { name: 'aspectly-labs/Mikka-frontend' }).click()
+      await page.getByRole('option', { name: 'aspectly-labs/mikka-frontend' }).click()
       const draft = page.url()
       await button(page, '发送').click()
       const failure = composer.locator('[data-slot="send-failure"]')
@@ -1587,7 +1780,8 @@ for (const [label, delivery, needsSpec] of [
         botId: additional,
         ...(delivery ? { delivery } : {}),
         ...(needsSpec ? { needsSpec: true } : {}),
-        repositoryKey: 'aspectly-labs/Mikka-frontend',
+        repositoryKey: 'v2/github.com/aspectly-labs/mikka-frontend',
+        repositoryKeys: ['v2/github.com/aspectly-labs/mikka-frontend'],
       })
       await page.goBack()
       await expect(page).toHaveURL(new RegExp('view=bot%3A' + additional))
@@ -2077,6 +2271,39 @@ test.describe('Automation Factory binding', () => {
     })
     await expect(page.locator('[data-slot="automation-row"]')).toContainText('Nightly docs')
     expect(ui.filters.at(-1)).toBe(second.id)
+  })
+
+  test('New factory requires a current environment even when there is only one', async ({ page }) => {
+    const ui = await setup(page)
+    ui.state.environments = []
+    await page.goto('/')
+    if ((page.viewportSize()?.width ?? 768) < 768) await button(page, 'Workspace navigation').click()
+    await button(page, 'New factory').click()
+    const dialog = page.getByRole('dialog', { name: 'New factory' })
+    const name = dialog.getByLabel('Name')
+    const save = dialog.getByRole('button', { name: 'Create', exact: true })
+    const picker = dialog.getByRole('combobox', { name: 'Choose environment' })
+    await name.fill('Docs')
+    await expect(save).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Create environment' }).click()
+    const environment = page.getByRole('dialog', { name: 'New workspace environment' })
+    await expect(environment.getByLabel('Name')).toHaveValue('')
+    await environment.getByLabel('Name').fill('Scratch')
+    await environment.getByRole('button', { name: 'Cancel' }).click()
+    await expect(name).toHaveValue('Docs')
+    ui.state.environments = [secondEnv]
+    await ui.refresh()
+    await expect(picker).toHaveText('Choose environment')
+    await expect(save).toBeDisabled()
+    await picker.click()
+    await page.getByRole('option', { name: secondEnv.name }).click()
+    await expect(save).toBeEnabled()
+    ui.state.environments = [firstEnv]
+    await ui.refresh()
+    await expect(picker).toHaveText('Choose environment')
+    await expect(save).toBeDisabled()
+    await name.press('Enter')
+    await expect(dialog).toBeVisible()
   })
 
   test('global Home requires a Bot choice and does not silently choose the coordinator', async ({ page }) => {
@@ -2608,6 +2835,9 @@ test('Bot model menu accepts an unselected model and saves the chosen route', as
   await page.goto('/?view=home')
   const picker = page.getByRole('combobox', { name: '选择模型' })
   await expect(picker).toHaveText('未选择模型')
+  await expect(page.getByText('请选择模型后再发送。')).toBeVisible()
+  await expect(page.getByText('此 Bot 暂时无法发送消息')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '打开模型设置' })).toHaveCount(0)
   const draft = page.getByRole('textbox', { name: '消息', exact: true })
   await draft.fill('未发送的草稿')
   await expect(button(page, '发送')).toBeDisabled()
@@ -2615,7 +2845,13 @@ test('Bot model menu accepts an unselected model and saves the chosen route', as
   connect()
   await expect.poll(() => reads.length).toBe(2)
   await picker.click()
+  const recheck = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/mikka/api/rpc') &&
+      request.postDataJSON().action === 'coordinator.syncCoordinatorChat',
+  )
   await page.getByRole('option', { name: 'Test model · Test account' }).click()
+  await recheck
   await expect(picker).toHaveText('Test model · Test account')
   release()
   await reads[1]!.response()
@@ -3138,8 +3374,13 @@ test.describe('Eve account selection', () => {
     )
 })
 
-test('the composer keeps a local draft without sending while the Bot is unavailable', async ({ page }) => {
-  await mockWorkspace(page, true, undefined, { chatEnabled: false })
+test('the composer keeps a local draft as the Bot gains and loses a model', async ({ page }) => {
+  const options = { chatEnabled: false }
+  const { sockets, actions } = await mockWorkspace(page, true, undefined, options)
+  let sends = 0
+  page.on('request', (request) => {
+    if (request.headers()['x-mikka-submission-id']) sends++
+  })
   await page.goto('/?view=home')
   await expect(page.getByRole('alert')).toContainText('暂时无法发送')
   const draft = page.getByRole('textbox', { name: '消息', exact: true })
@@ -3147,6 +3388,18 @@ test('the composer keeps a local draft without sending while the Bot is unavaila
   await expect(button(page, '发送')).toBeDisabled()
   await draft.press('Enter')
   await expect(draft).toHaveValue('稍后发送')
+
+  options.chatEnabled = true
+  await sendLive(sockets, 'device_list', workspace.id)
+  await expect(button(page, '发送')).toBeEnabled()
+  await expect(draft).toHaveValue('稍后发送')
+  options.chatEnabled = false
+  await sendLive(sockets, 'model_settings', workspace.id)
+  await expect(page.getByRole('alert')).toContainText('暂时无法发送')
+  await expect(button(page, '发送')).toBeDisabled()
+  await expect(draft).toHaveValue('稍后发送')
+  expect(sends).toBe(0)
+  expect(actions).not.toContain('agents.startThread')
 })
 
 test('single workspace tab bar eliminates stacked inner tabs, persists desktop inspector toggle & width, and opens mobile right-drawer inspector', async ({
@@ -6318,7 +6571,7 @@ test('master-detail inbox keeps arrow keys on Open/Done and supports J/K, option
   await expect(preview).toHaveCount(0)
   const shortcuts = listPane.locator('[data-slot="inbox-shortcuts"]')
   await expect(shortcuts).toBeHidden()
-  const title = threadPane.locator('.inbox-ptab-name')
+  const title = threadPane.locator('[data-slot="inbox-ptab-name"]')
   await expect(title).toHaveText('Completed deployment plan')
   expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.keyboard.press('ArrowUp')
@@ -6645,6 +6898,19 @@ test('stopping a Bot shows the saved reply and also marks empty stopped replies 
   await expect(button(page, '复制回复')).toHaveCount(1)
 })
 
+async function reloadEarlierPage(page: Page, log: Locator, earlier: Locator) {
+  await log.press('Home')
+  await expect(earlier).toBeInViewport()
+  const top = () => log.evaluate((node) => node.scrollTop)
+  await expect.poll(top).toBe(0)
+  await log.evaluate((node) => node.scrollTo({ top: 320, behavior: 'instant' }))
+  await expect.poll(top).toBe(320)
+  await expect(earlier).toBeInViewport()
+  await page.reload()
+  await expect(earlier).toBeInViewport()
+  await expect.poll(async () => Math.abs((await top()) - 320)).toBeLessThanOrEqual(2)
+}
+
 test('Bot citations use current task access without rewriting links or code', async ({ page }) => {
   const { sockets } = await mockWorkspace(page)
   const task = crypto.randomUUID()
@@ -6679,7 +6945,10 @@ test('Bot citations use current task access without rewriting links or code', as
     if (action === 'coordinator.coordinatorHistory') {
       const result = {
         sources: history,
-        items: [{ ...reply, from: 'event', position: 1, text: '', line: { ...line, issueId: archived } }],
+        items: [
+          { ...reply, from: 'coordinator', position: 0, text: '历史记录。'.repeat(700) },
+          { ...reply, from: 'event', position: 1, text: '', line: { ...line, issueId: archived } },
+        ],
       }
       return route.fulfill({ json: { version: 1, ok: true, result } })
     }
@@ -6734,6 +7003,7 @@ test('Bot citations use current task access without rewriting links or code', as
   await expect(older).toBeVisible()
   await expect(link).toBeVisible()
   await expect(log).toContainText('检查 发布清单 和 **生产检查**，线程不可用')
+  await reloadEarlierPage(page, log, log.getByText(/^历史记录。/).first())
 })
 
 test('failed thread retry clears 执行失败 on the same thread without duplicating work items and resets stale reply/stop errors on edit', async ({
@@ -7201,8 +7471,97 @@ test.describe('Workspace shell', () => {
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
+  test('New factory retries keep the intent key until the environment changes', async ({ page }) => {
+    await mockWorkspace(page, true, undefined, { withExtraBot: true })
+    const keys: string[] = []
+    await page.route('**/mikka/api/rpc', (route) => {
+      const request = route.request()
+      if (request.postDataJSON().action !== 'bots.createBot') return route.fallback()
+      keys.push(request.headers()['idempotency-key'])
+      return route.abort()
+    })
+    await page.goto('/')
+    await button(page, 'New factory').click()
+    const dialog = page.getByRole('dialog', { name: 'New factory' })
+    await dialog.getByLabel('Name').fill('Docs')
+    const picker = dialog.getByRole('combobox', { name: 'Choose environment' })
+    const save = dialog.getByRole('button', { name: 'Create', exact: true })
+    await picker.click()
+    await page.getByRole('option', { name: '生产构建环境' }).click()
+    await save.click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await save.click()
+    await expect.poll(() => keys.length).toBe(2)
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBe(keys[0])
+    await picker.click()
+    await page.getByRole('option', { name: '预发构建环境' }).click()
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await save.click()
+    await expect.poll(() => keys.length).toBe(3)
+    expect(keys[2]).toBeTruthy()
+    expect(keys[2]).not.toBe(keys[0])
+  })
+
+  test('New factory enables Create after an in-flight environments refresh settles with identical data', async ({
+    page,
+  }) => {
+    await mockWorkspace(page, true, undefined, { withExtraBot: true })
+    let envCalls = 0
+    const secondRefreshStarted = deferred()
+    const releaseSecondRefresh = deferred()
+    const createdPayloads: unknown[] = []
+    await page.route('**/mikka/api/rpc', async (route) => {
+      const request = route.request()
+      const { action, args } = request.postDataJSON()
+      if (action === 'bots.listBotEnvironments') {
+        envCalls += 1
+        if (envCalls === 2) {
+          secondRefreshStarted.resolve()
+          await releaseSecondRefresh.promise
+        }
+        return route.fallback()
+      }
+      if (action === 'bots.createBot') {
+        createdPayloads.push(args)
+        return route.fulfill({
+          json: {
+            version: 1,
+            ok: true,
+            result: {
+              id: '00000000-0000-4000-8000-000000000079',
+              name: 'Docs',
+              coordinator: false,
+              environmentId: '00000000-0000-4000-8000-000000000090',
+            },
+          },
+        })
+      }
+      return route.fallback()
+    })
+    await page.goto('/')
+    await secondRefreshStarted.promise
+    await button(page, 'New factory').click()
+    const dialog = page.getByRole('dialog', { name: 'New factory' })
+    await dialog.getByLabel('Name').fill('Docs')
+    const secondRefreshDone = page.waitForResponse(
+      (res) =>
+        res.url().includes('/mikka/api/rpc') &&
+        res.request().postDataJSON()?.action === 'bots.listBotEnvironments',
+    )
+    releaseSecondRefresh.resolve()
+    await secondRefreshDone
+    const picker = dialog.getByRole('combobox', { name: 'Choose environment' })
+    const save = dialog.getByRole('button', { name: 'Create', exact: true })
+    await picker.click()
+    await page.getByRole('option', { name: '生产构建环境' }).click()
+    await expect(save).toBeEnabled()
+    await save.click()
+    await expect.poll(() => createdPayloads.length).toBe(1)
+  })
+
   test('a late New Bot response refreshes the rail without closing a newer dialog', async ({ page }) => {
-    await mockWorkspace(page)
+    await mockWorkspace(page, true, undefined, { withExtraBot: true })
     const request = deferred()
     const release = deferred()
     const created = { id: '00000000-0000-4000-8000-000000000078', name: 'Background Bot', coordinator: false }
@@ -7225,6 +7584,8 @@ test.describe('Workspace shell', () => {
     const dialog = page.getByRole('dialog', { name: 'New factory' })
     await create.click()
     await dialog.getByLabel('Name').fill(created.name)
+    await dialog.getByRole('combobox', { name: 'Choose environment' }).click()
+    await page.getByRole('option', { name: '生产构建环境' }).click()
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
     await request.promise
     await page.keyboard.press('Escape')
@@ -7408,11 +7769,12 @@ test.describe('Workspace shell', () => {
         })
       }
       if (action === 'bots.createBot') {
+        expect(args[0].environmentId).toBe('00000000-0000-4000-8000-000000000099')
         const created = {
           id: '00000000-0000-4000-8000-000000000078',
           name: String((args[0] as { name?: string } | undefined)?.name ?? 'Docs Factory'),
           coordinator: false,
-          environmentId: envId,
+          environmentId: args[0].environmentId,
         }
         createdBots.push(created)
         return route.fulfill({ json: { version: 1, ok: true, result: created } })
@@ -7695,6 +8057,9 @@ test.describe('Workspace shell', () => {
     await rail.getByRole('button', { name: 'New factory', exact: true }).click()
     const createModal = page.getByRole('dialog', { name: 'New factory' })
     await createModal.getByLabel('Name').fill('Docs Factory')
+    await expect(createModal.getByRole('button', { name: 'Create', exact: true })).toBeDisabled()
+    await createModal.getByRole('combobox', { name: 'Choose environment' }).click()
+    await page.getByRole('option', { name: '预发构建环境' }).click()
     await createModal.getByRole('button', { name: 'Create', exact: true }).click()
     await expect(createModal).toHaveCount(0)
     await expect(nav.getByRole('button', { name: 'Switch factory: Docs Factory', exact: true })).toBeVisible()
@@ -9364,7 +9729,7 @@ test.describe('Paired device Eve', () => {
       }
       expect(actions).not.toContain('issues.createTaskOnly')
     }
-    return { input, model, visible, send, preferences, assertDeviceOnly, sockets }
+    return { input, model, visible, send, preferences, assertDeviceOnly, sockets, actions }
   }
 
   function expectTurn(request: Request, fields: object) {
@@ -10014,6 +10379,68 @@ test.describe('Paired device Eve', () => {
         },
       ],
     ])
+  })
+
+  test('an unconfirmed message after Stop is copy-only until the user sends a new draft', async ({
+    page,
+    context,
+  }) => {
+    const ui = await pairedComposer(page)
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const turn = eveTurn('Review the release notes', 'cancelled')
+    const runId = crypto.randomUUID()
+    const message = {
+      id: crypto.randomUUID(),
+      text: 'Keep the examples',
+      status: 'failed',
+      failureCode: 'threadDeliveryUnavailable',
+      requestId: crypto.randomUUID(),
+      canSendNow: false,
+    }
+    const view = dispatchHistory(runId, [turn])
+    const writes: Request[] = []
+    await page.route('**/mikka/api/rpc', (route) => {
+      const request = route.request()
+      const { action } = request.postDataJSON()
+      if (action === 'agents.getIssueThread')
+        return route.fulfill(ok({ ...view, delivery: { modes: [], queued: [message] } }))
+      if (action !== 'agents.replyToThread' && action !== 'agents.changeQueuedThreadReply')
+        return route.fallback()
+      writes.push(request)
+      return route.fulfill(ok({ sent: true, threadId: id, duplicate: false }))
+    })
+    await page.goto('/?view=thread%3A' + id)
+    const queue = page.getByRole('region', { name: 'Queued steering messages' })
+    const warning = queue.getByRole('img', { name: 'Delivery not confirmed' })
+    await expect(warning).toHaveAttribute('title', 'Delivery not confirmed')
+    await page.reload()
+    await warning.click()
+    await expect(ui.input).toHaveValue('')
+    await ui.input.fill('Unrelated draft')
+    await queue.getByRole('button', { name: 'Copy message' }).click()
+    await expect(queue.getByRole('status')).toHaveText('Copied')
+    await expect(ui.input).toHaveValue('Unrelated draft')
+    await ui.input.fill('')
+    await ui.input.press('ControlOrMeta+v')
+    await expect(ui.input).toHaveValue(message.text)
+    const nav = page.getByRole('navigation', { name: 'Workspace', exact: true })
+    await nav.getByRole('button', { name: 'Threads', exact: true }).click()
+    await expect(ui.input).toHaveCount(0)
+    await page.goBack()
+    await expect(ui.input).toHaveValue(message.text)
+    const send = button(page, 'Send')
+    await context.setOffline(true)
+    await expect(send).toBeDisabled()
+    await context.setOffline(false)
+    await expect(send).toBeEnabled()
+    await ui.input.focus()
+    expect(writes).toHaveLength(0)
+    await send.click()
+    await expect(ui.input).toHaveValue('')
+    expect(writes).toHaveLength(1)
+    expect(writes[0].postDataJSON().action).toBe('agents.replyToThread')
+    expect(writes[0].postDataJSON().args[0].text).toBe(message.text)
+    expect(writes[0].headers()['idempotency-key']).not.toBe(message.requestId)
   })
 
   test('Work draft keeps the Foreman question across a refused send and reviews the changed turn', async ({
@@ -11152,6 +11579,7 @@ test.describe('Paired device Eve', () => {
     turn.outcome = 'answer'
     turn.response = 'There are two release notes.'
     turn.finishedAt = new Date().toISOString()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await page.clock.fastForward(3000)
     await expect(button(page, 'Stop')).toBeEnabled()
     expect(reads).toBe(initial)
@@ -11258,9 +11686,11 @@ test.describe('Paired device Eve', () => {
       const turns = Array.from({ length: 102 }, (_, index) =>
         eveTurn('Question ' + index, 'answer', 'Answer ' + index),
       )
-      Object.assign(turns[0], { modelLabel: 'early-model' })
+      Object.assign(turns[0], { modelLabel: 'early-model', response: 'Early reply. '.repeat(700).trim() })
       Object.assign(turns[101], { modelLabel: 'current-model' })
-      const initial = turns[2]
+      let unavailable = false
+      const readReceipts: { id: string; through: string; revision: number; unread: boolean }[] = []
+      let restoring = false
       const pending = deferred()
       const refreshing = deferred()
       const release = deferred()
@@ -11277,15 +11707,19 @@ test.describe('Paired device Eve', () => {
           return route.fulfill(
             ok({
               ...view,
+              readReceipts,
               foreman: { ...view.foreman, before: view.foreman.turns[0].id },
             }),
           )
         }
         if (action === 'agents.getOlderIssueThread') {
-          expect(args).toEqual([null, id, { turnId: initial.id }])
-          pending.resolve()
-          await release.promise
-          return route.fulfill(ok({ threadId: id, turns: turns.slice(0, 2), before: null }))
+          expect(args).toEqual([null, id, { turnId: turns.at(-100)!.id }])
+          if (unavailable) return route.fulfill({ status: 503 })
+          if (pageFirst || restoring) {
+            pending.resolve()
+            await release.promise
+          }
+          return route.fulfill(ok({ threadId: id, turns: turns.slice(0, -100), before: null }))
         }
         if (action !== 'agents.replyToThread') return route.fallback()
         expect(args[0].expectedTurnId).toBe(turns.at(-1)!.id)
@@ -11300,6 +11734,16 @@ test.describe('Paired device Eve', () => {
       await expect(messages.getByText('Question 2', { exact: true })).toBeVisible()
       await expect(first).toHaveCount(0)
       await older.press('Enter')
+      if (!pageFirst) {
+        await expect(messages.getByText(/^Early reply/).first()).toBeVisible()
+        await messages.hover()
+        await page.mouse.wheel(0, -100_000)
+        await expect.poll(() => messages.evaluate((node) => node.scrollTop)).toBe(0)
+        await expect(button(page, 'Scroll to bottom')).toBeVisible()
+        await expect(first).toBeInViewport()
+        restoring = true
+        await page.reload()
+      }
       await pending.promise
       await expect(older).toBeDisabled()
       await ui.send('Question 102')
@@ -11317,12 +11761,51 @@ test.describe('Paired device Eve', () => {
       await expect(first).toBeVisible()
       await expect(older).toHaveCount(0)
       await expect(messages.getByText(/^Question \d+$/)).toHaveText(turns.map((turn) => turn.message))
-      await expect(messages.getByText(/^Answer \d+$/)).toHaveText(turns.map((turn) => turn.response!))
+      await expect(messages.getByText(/^(Answer \d+$|Early reply)/)).toHaveText(
+        turns.map((turn) => turn.response!),
+      )
       await expect(messages.locator('[data-slot="message-footer"]').getByText(/-model$/)).toHaveText([
         'early-model',
         'current-model',
       ])
+      await expect(newest).toBeInViewport()
       ui.assertDeviceOnly()
+      if (pageFirst) {
+        const reads: Request[] = []
+        await page.route('**/api/conversations/read-state', (route) => {
+          reads.push(route.request())
+          return route.abort()
+        })
+        readReceipts.push({ id: directoryId, through: new Date().toISOString(), revision: 1, unread: true })
+        await reloadEarlierPage(page, messages, messages.getByText(/^Early reply/).first())
+        await expect(button(page, 'Scroll to bottom')).toBeVisible()
+        expect(reads).toHaveLength(0)
+
+        unavailable = true
+        await page.reload()
+        const error = messages.getByRole('alert')
+        await expect(error).toBeInViewport()
+        await page.reload()
+        await expect(error).toBeInViewport()
+        expect(reads).toHaveLength(0)
+        unavailable = false
+        await messages.press('Tab')
+        await expect(older).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect
+          .poll(() => messages.evaluate((node) => Math.abs(node.scrollTop - 320)))
+          .toBeLessThanOrEqual(2)
+        expect(reads).toHaveLength(0)
+
+        unavailable = true
+        await page.reload()
+        await expect(error).toBeInViewport()
+        await button(page, 'Scroll to bottom').click({ delay: 350 })
+        await expect.poll(() => reads.length).toBe(1)
+        await page.reload()
+        await expect(messages.getByText('Answer 102', { exact: true })).toBeInViewport()
+        await expect(error).toHaveCount(0)
+      }
     })
   }
 
@@ -11365,10 +11848,32 @@ test.describe('Paired device Eve', () => {
     ui.assertDeviceOnly(runId)
   })
 
+  test('an offline Bot keeps the selected device visible without offering a send shortcut', async ({
+    page,
+  }) => {
+    const ui = await pairedComposer(page, true)
+    await page.goto('/?view=home')
+    await ui.input.fill('Keep this draft.')
+    await ui.visible('Qwen-8B · Studio')
+    await expect(page.getByText(/Device unavailable/)).toHaveCount(1)
+    await expect(button(page, 'Send')).toBeDisabled()
+    await expect(button(page, 'Send')).not.toHaveAttribute('aria-keyshortcuts')
+    const hints = page.locator('[data-slot="composer-shortcut-hint"]')
+    await expect(hints).toContainText('New line')
+    await expect(hints).not.toContainText('Send')
+    await ui.input.press('Enter')
+    await expect(ui.input).toHaveValue('Keep this draft.')
+    await ui.input.press('Shift+Enter')
+    await expect(ui.input).toHaveValue('Keep this draft.\n')
+    expect(ui.actions).not.toContain('agents.startThread')
+    ui.assertDeviceOnly()
+  })
+
   test('an offline selection blocks sending until the user chooses an available device', async ({ page }) => {
     const ui = await pairedComposer(page, true)
     await page.goto('/?view=new')
-    await ui.visible('Device unavailable')
+    await ui.visible('Qwen-8B · Studio')
+    await expect(page.getByText(/Device unavailable/)).toBeVisible()
     await ui.input.fill('Keep this draft.')
     await expect(button(page, 'Send')).toBeDisabled()
     await ui.model.click()
@@ -11379,5 +11884,235 @@ test.describe('Paired device Eve', () => {
     await expect(button(page, 'Send')).toBeEnabled()
     expect(ui.preferences).toHaveLength(0)
     ui.assertDeviceOnly()
+  })
+})
+
+test('switching back restores unsent text only to its original workspace without sending', async ({
+  page,
+}) => {
+  const { actions } = await mockWorkspace(page)
+  await page.goto('/?view=home')
+  const input = page.getByLabel('消息', { exact: true })
+  const switcher = button(page, '切换工作区')
+  await input.fill('Private bot note')
+  await input.blur()
+  await page.keyboard.press('c')
+  await expect(input).toHaveValue('')
+  await input.fill('Private task note')
+  const release = deferred()
+  await page.route('**/mikka/api/rpc', async (route) => {
+    if (route.request().postDataJSON().action === 'workspace.switchWorkspace') await release.promise
+    return route.fallback()
+  })
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(switcher).toBeDisabled()
+  await input.focus()
+  await expect(input).not.toBeFocused()
+  release.resolve()
+  await expect(switcher).toHaveAttribute('title', teamWorkspace.name)
+  await expect(page.getByText('Private task note')).toHaveCount(0)
+  await expect(input).toHaveValue('')
+  expect(
+    await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))),
+  ).toBe(true)
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /测试工作区/ }).click()
+  await expect(switcher).toHaveAttribute('title', workspace.name)
+  await expect(input).toHaveValue('Private bot note')
+  await button(page, 'Private task note').click()
+  await expect(input).toHaveValue('Private task note')
+  expect(
+    await page.evaluate(() => JSON.stringify([sessionStorage, localStorage, history.state])),
+  ).not.toContain('Private')
+  expect(actions.filter((action) => /startThread|replyToThread/.test(action))).toEqual([])
+  await switcher.click()
+  await page.getByRole('menuitem', { name: '创建工作区' }).click()
+  await page.getByLabel('工作区名称').fill('新工作区')
+  await button(page, '创建').click()
+  await expect.poll(() => actions).toContain('workspace.createWorkspace')
+})
+
+test('switching through an onboarding-gated workspace restores plain drafts, wipes on sign-out, and blocks failed sends', async ({
+  page,
+}) => {
+  const { actions } = await mockWorkspace(page)
+  const unset = { place: 'inherit', harness: 'inherit', provider: null, model: null, effort: null }
+  await page.route('**/mikka/api/factory/workers*', async (route) => {
+    if (new URL(route.request().url()).searchParams.get('workspaceId') !== teamWorkspace.id)
+      return route.fallback()
+    return route.fulfill({
+      json: {
+        workers: [
+          ['triager', 'Triager', 'classifier', 'triage'],
+          ['planner', 'Planner', 'analyst', 'spec'],
+          ['implementer', 'Implementer', 'implementer', 'implement'],
+          ['reviewer', 'Reviewer', 'reviewer', 'review'],
+        ].map(([workerId, name, capabilityRole, stage]) => ({
+          id: workerId,
+          name,
+          kind: 'builtin',
+          capabilityRole,
+          stageIds: [stage],
+          enabled: true,
+          conversationMode: workerId === 'implementer' ? 'persistent' : 'isolated',
+          routing: unset,
+        })),
+      },
+    })
+  })
+  const sent: Request[] = []
+  await page.route('**/mikka/api/agents**', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    sent.push(route.request())
+    return route.abort('internetdisconnected')
+  })
+  await page.goto('/?view=home')
+  const input = page.getByLabel('消息', { exact: true })
+  const switcher = button(page, '切换工作区')
+  await input.fill('Draft before onboarding gate')
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(page.getByRole('heading', { name: '设置 Worker' })).toBeVisible()
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /测试工作区/ }).click()
+  await expect(switcher).toHaveAttribute('title', workspace.name)
+  await expect(input).toHaveValue('Draft before onboarding gate')
+  expect(sent).toHaveLength(0)
+  expect(actions.filter((action) => /startThread|replyToThread/.test(action))).toEqual([])
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(page.getByRole('heading', { name: '设置 Worker' })).toBeVisible()
+  await switcher.click()
+  await page.getByRole('menuitem', { name: '退出登录' }).click()
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+  await page.getByLabel('邮箱').fill('test@example.test')
+  await button(page, '继续').click()
+  await page.getByLabel('密码').fill(crypto.randomUUID())
+  await button(page, '登录').click()
+  await expect(page.getByRole('heading', { name: '设置 Worker' })).toBeVisible()
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /测试工作区/ }).click()
+  await expect(switcher).toHaveAttribute('title', workspace.name)
+  await expect(input).toHaveValue('')
+  await input.fill('Unsent failed turn')
+  await button(page, '发送').click()
+  await expect(page.locator('[data-slot="send-failure"]')).toBeVisible()
+  const switchesBefore = actions.filter((action) => action === 'workspace.switchWorkspace').length
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(page.getByText('请先处理当前工作区的草稿。')).toBeVisible()
+  expect(actions.filter((action) => action === 'workspace.switchWorkspace')).toHaveLength(switchesBefore)
+  expect(sent).toHaveLength(1)
+  await expect(input).toHaveValue('Unsent failed turn')
+})
+
+test('reading a long thread resumes after Back and reload until returning to the live edge', async ({
+  page,
+}) => {
+  const errors: Error[] = []
+  page.on('pageerror', (error) => errors.push(error))
+  await mockWorkspace(page, true, undefined, { prompt: 'A long passage to read. '.repeat(450) })
+  await page.goto('/?view=thread%3A' + id)
+  await expect(page).toHaveTitle('Mikka')
+  const log = page.getByRole('region', { name: '线程消息' })
+  const top = () => log.evaluate((el) => el.scrollTop)
+  await expect.poll(top).toBeGreaterThan(500)
+  await log.hover()
+  await page.mouse.wheel(0, -10_000)
+  await expect.poll(top).toBe(0)
+  await page.mouse.wheel(0, 350)
+  await expect.poll(async () => Math.abs((await top()) - 350)).toBeLessThanOrEqual(2)
+  await page.locator('[data-slot="factory-rail"]').getByRole('button', { name: '设置' }).click()
+  await expect(log).toHaveCount(0)
+  await page.goBack()
+  await expect.poll(async () => Math.abs((await top()) - 350)).toBeLessThanOrEqual(2)
+  await page.reload()
+  await expect.poll(async () => Math.abs((await top()) - 350)).toBeLessThanOrEqual(2)
+  await log.focus()
+  await log.press('End')
+  await expect.poll(top).toBeGreaterThan(500)
+  await expect
+    .poll(() => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+    .toBeLessThan(2)
+  await page.reload()
+  await expect.poll(top).toBeGreaterThan(500)
+  expect(errors).toEqual([])
+})
+
+test.describe('BotChat placeholder, kbd shortcut pills, and ModelPicker tooltip polish', () => {
+  test.use({ locale: 'en-US' })
+
+  test('aligns non-empty BotChat placeholder with Factory header while keeping @mention, ModelPicker title, and polished kbd pills', async ({
+    page,
+  }) => {
+    await mockWorkspace(page)
+    await page.route('**/mikka/api/rpc', (route) => {
+      const body = route.request().postDataJSON()
+      if (body?.action === 'coordinator.syncCoordinatorChat') {
+        return route.fulfill({
+          json: {
+            version: 1,
+            ok: true,
+            result: {
+              chat: {
+                botId: bot.id,
+                items: [
+                  {
+                    position: 0,
+                    from: 'coordinator',
+                    text: 'Ready to help.',
+                    tools: [],
+                    createdAt: '2026-12-30T10:00:00Z',
+                  },
+                ],
+                expectedQuestionId: null,
+                working: false,
+                enabled: true,
+                error: null,
+                sources: {},
+                artifacts: {},
+              },
+            },
+          },
+        })
+      }
+      return route.fallback()
+    })
+
+    await page.goto('/?view=home')
+    await expect(page.locator('[data-slot="bot-header"]')).toContainText(workspace.name)
+
+    const composer = page.locator('[data-slot="composer"]')
+    const input = composer.getByRole('textbox')
+    await expect(input).toHaveAttribute('placeholder', `Message ${workspace.name}`)
+
+    // ModelPicker trigger span carries full-label tooltip and flex truncation
+    const modelLabel = composer
+      .getByRole('combobox', { name: 'Choose model' })
+      .locator('span', { hasText: deepSeekModel.name })
+    await expect(modelLabel).toHaveAttribute('title', deepSeekModel.name)
+    await expect(modelLabel).toHaveClass(/min-w-0/)
+    await expect(modelLabel).toHaveClass(/truncate/)
+
+    // Shortcut hint <kbd> pills have balanced horizontal padding and hairline shadow
+    const hintKbd = composer.locator('[data-slot="composer-shortcut-hint"] kbd[data-slot="kbd"]').first()
+    await expect(hintKbd).toBeVisible()
+    const kbdStyle = await hintKbd.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return {
+        paddingLeft: parseFloat(style.paddingLeft),
+        paddingRight: parseFloat(style.paddingRight),
+        boxShadow: style.boxShadow,
+      }
+    })
+    expect(kbdStyle.paddingLeft).toBeGreaterThanOrEqual(6)
+    expect(kbdStyle.paddingRight).toBeGreaterThanOrEqual(6)
+    expect(kbdStyle.boxShadow).not.toBe('none')
+
+    // @mention still targets bot.name ('Coordinator')
+    await input.fill('@Co')
+    await page.getByRole('option', { name: /Coordinator/ }).click({ timeout: 4000 })
+    await expect(input).toHaveValue('@Coordinator ')
   })
 })

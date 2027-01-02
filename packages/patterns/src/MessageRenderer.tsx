@@ -8,12 +8,16 @@ import { Bubble, BubbleContent } from './ai-elements/bubble'
 import { Link } from '@tanstack/react-router'
 import {
   api,
+  connectedAssets,
+  personMessageFiles,
   type Chat,
   type Detail,
   type Message,
   type MessagePart,
   type ReportedDelivery,
 } from '@mikka/client'
+import { QuotePreview } from './BotQuoteDock'
+import { ConnectedAssetAction } from './ConnectedAssetAction'
 import { Notice } from './controls'
 import { LazyStructuredCard } from './lazyGenUi'
 import { MessageActions } from './MessageActions'
@@ -28,7 +32,7 @@ const loadingResponse = (
 
 export function SafeMarkdown({ children, sources, streaming, allowInteractive }: ResponseProps) {
   return (
-    <Suspense fallback={loadingResponse}>
+    <Suspense fallback={<span data-slot="markdown-placeholder">{loadingResponse}</span>}>
       <MessageResponse sources={sources} streaming={streaming} allowInteractive={allowInteractive}>
         {children}
       </MessageResponse>
@@ -124,7 +128,17 @@ export function renderMessageParts(
 
 export type MessageItem = Pick<
   Message,
-  'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped' | 'modelLabel'
+  | 'line'
+  | 'id'
+  | 'streamId'
+  | 'from'
+  | 'text'
+  | 'tools'
+  | 'images'
+  | 'quote'
+  | 'pending'
+  | 'stopped'
+  | 'modelLabel'
 > & {
   parts?: readonly MessagePart[]
   delivery?: ReportedDelivery
@@ -193,6 +207,34 @@ type MessageProps = {
   linkUrl?: string
 }
 
+function PersonText({ message, allowInteractive }: { message: string; allowInteractive: boolean }) {
+  const { files, text } = personMessageFiles(message)
+  if (!files.length) return text
+  const assets = allowInteractive && connectedAssets()
+  return (
+    <>
+      {files.map(({ name, href }, index) =>
+        !allowInteractive ? (
+          <span key={index} className="block">
+            {name}
+          </span>
+        ) : assets ? (
+          <div key={index}>
+            <ConnectedAssetAction assets={assets} path={href} kind="download">
+              <span className="whitespace-normal wrap-anywhere">{name}</span>
+            </ConnectedAssetAction>
+          </div>
+        ) : (
+          <a key={index} href={href} download className="block underline wrap-anywhere">
+            {name}
+          </a>
+        ),
+      )}
+      {text}
+    </>
+  )
+}
+
 export function MessageRenderer({
   item,
   imageScope,
@@ -218,6 +260,7 @@ export function MessageRenderer({
         <MessageContent>
           <Bubble align="end" variant="muted">
             <BubbleContent>
+              {item.quote && <QuotePreview quote={item.quote} />}
               {!!item.images &&
                 (item.id && imageScope
                   ? Array.from({ length: item.images }, (_, i) => (
@@ -230,7 +273,7 @@ export function MessageRenderer({
                       />
                     ))
                   : t('Images × {{count, number}}', { count: item.images }) + '\n')}
-              {item.text}
+              <PersonText message={item.text} allowInteractive={allowInteractive} />
               {item.pending && <small> · {t('Queued')}</small>}
             </BubbleContent>
           </Bubble>
@@ -266,7 +309,7 @@ export function MessageRenderer({
 
   const toolItems = item.parts ? [] : normalizeToolCalls(item.tools)
   const parts: readonly MessagePart[] = item.parts ?? (item.text ? [{ type: 'text', text: item.text }] : [])
-  const keyPrefix = item.id ?? item.delivery?.turnRunId ?? 'msg'
+  const keyPrefix = item.streamId ?? item.id ?? item.delivery?.turnRunId ?? 'msg'
   const showFooter = Boolean(
     item.text || onRetry || linkUrl || onFork || onRestoreCheckpoint || item.modelLabel,
   )

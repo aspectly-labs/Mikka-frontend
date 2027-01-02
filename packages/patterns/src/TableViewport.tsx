@@ -32,16 +32,29 @@ export function TableViewport({
 }) {
   return (
     <div data-slot="work-area-table-shell" className="work-area-table-shell relative bg-card">
-      <div
-        ref={trackOverflow}
-        data-slot={preview ? 'inbox-csv-preview' : 'work-area-table-wrap'}
-        role="region"
-        tabIndex={0}
-        aria-label={title}
-        className="capy-scroll-x bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        {children}
-      </div>
+      {preview ? (
+        <div
+          ref={trackOverflow}
+          data-slot="inbox-csv-preview"
+          role="region"
+          tabIndex={0}
+          aria-label={title}
+          className="capy-scroll-x overflow-x-auto rounded-lg border bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          {children}
+        </div>
+      ) : (
+        <div
+          ref={trackOverflow}
+          data-slot="work-area-table-wrap"
+          role="region"
+          tabIndex={0}
+          aria-label={title}
+          className="capy-scroll-x bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          {children}
+        </div>
+      )}
     </div>
   )
 }
