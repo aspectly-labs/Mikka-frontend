@@ -44,21 +44,20 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     if (key) writeStored(key, next)
   }
   useLayoutEffect(() => {
-    let active = true
+    let seq = 0
     function apply() {
+      const current = ++seq
       const language = mode === 'system' ? systemLanguage(navigator.language) : mode
       document.documentElement.lang = language
-      if (i18n.resolvedLanguage === language) {
-        if (active) setReady(true)
-        return
-      }
       void i18n
         .changeLanguage(language)
         .then(() =>
-          language === 'zh-CN' && navigator.onLine !== false ? loadI18nNamespace('settings') : undefined,
+          current === seq && language === 'zh-CN' && navigator.onLine !== false
+            ? loadI18nNamespace('settings')
+            : undefined,
         )
         .finally(() => {
-          if (active) setReady(true)
+          if (current === seq) setReady(true)
         })
     }
     function onOnline() {
@@ -68,13 +67,13 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     window.addEventListener('online', onOnline)
     if (mode !== 'system') {
       return () => {
-        active = false
+        seq += 1
         window.removeEventListener('online', onOnline)
       }
     }
     window.addEventListener('languagechange', apply)
     return () => {
-      active = false
+      seq += 1
       window.removeEventListener('online', onOnline)
       window.removeEventListener('languagechange', apply)
     }

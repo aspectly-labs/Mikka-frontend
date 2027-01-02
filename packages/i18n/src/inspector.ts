@@ -274,6 +274,8 @@ export const inspector = {
   Harness: '执行引擎',
   Duration: '耗时',
   Messages: '消息',
+  Tools: '工具',
+  Skills: '技能',
   Rules: '规则',
   MCP: 'MCP',
   '{{count, number}} calls': '{{count, number}} 次调用',

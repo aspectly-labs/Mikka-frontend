@@ -327,7 +327,7 @@ export function Settings(props: SettingsProps) {
     if (zhSearchReady || !/\P{ASCII}/u.test(search)) return
     let active = true
     void loadI18nNamespace('personal').then(() => {
-      if (active) setZhSearchReady(true)
+      if (active && i18n.hasResourceBundle('zh-CN', 'personal')) setZhSearchReady(true)
     })
     return () => {
       active = false

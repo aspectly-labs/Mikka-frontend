@@ -87,7 +87,7 @@ export function ThreadPanelTabBar({
             onClick={() => onSelectTab('thread')}
           >
             <ListChecks aria-hidden="true" />
-            <span className="inbox-ptab-name min-w-0 truncate" dir="auto">
+            <span data-slot="inbox-ptab-name" className="min-w-0 truncate" dir="auto">
               {threadTitle}
             </span>
           </Button>
@@ -108,7 +108,7 @@ export function ThreadPanelTabBar({
                 onClick={() => onSelectTab(art.id)}
               >
                 <ArtifactFileIcon title={art.title} kind={art.kind} />
-                <span className="inbox-ptab-name min-w-0 truncate" dir="auto">
+                <span data-slot="inbox-ptab-name" className="min-w-0 truncate" dir="auto">
                   {art.title}
                 </span>
               </Button>

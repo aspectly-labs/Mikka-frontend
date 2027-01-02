@@ -93,9 +93,13 @@ function ContextRing({
 function segmentLabel(key: ContextSegmentKey, t: InspectorTranslate): string {
   if (key === 'system') return t('System', { ns: 'common' })
   if (key === 'environment') return t('Environment', { ns: 'shell' })
-  if (key === 'tools') return t('Tools', { ns: 'settings' })
-  if (key === 'skills') return t('Skills', { ns: 'settings' })
-  const labels = { rules: 'Rules', mcp: 'MCP', conversation: 'Messages' } as const
+  const labels = {
+    tools: 'Tools',
+    skills: 'Skills',
+    rules: 'Rules',
+    mcp: 'MCP',
+    conversation: 'Messages',
+  } as const
   return t(labels[key])
 }
 
