@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isDesktop, type Account, type Bot, type Detail } from '@mikka/client'
+import { isDesktop, type Account, type Bot, type Detail, type FileMentionTarget } from '@mikka/client'
 import { Composer, useComposerOnline, type Draft } from './Composer'
 import type { AttachmentTarget } from './ComposerAttachments'
 import { AgentSteeringBar } from './AgentSteeringBar'
@@ -136,6 +136,31 @@ function threadUploadScope({ thread, foreman }: Detail): AttachmentTarget | unde
   if (thread.latestRunId) return { kind: 'thread', id: thread.latestRunId }
 }
 
+function resolveWorkComposerFileTarget(
+  view: Detail,
+  workspaceId: string,
+  liveRepo: { repoId: string; workspaceId: string } | null,
+  steer: boolean,
+  hasAttachments: boolean,
+): FileMentionTarget | undefined {
+  const { thread, foreman } = view
+  if (!isDesktop() && steer && liveRepo && thread.latestRunId && !hasAttachments) {
+    return { kind: 'live', ...liveRepo, runId: thread.latestRunId }
+  }
+  const pinnedRepos = foreman?.repositoryKeys
+  const repoKey = thread.repositoryKey ?? undefined
+  if (foreman?.target === 'foreman' && thread.ownedByCurrentUser && (pinnedRepos?.length || repoKey)) {
+    return {
+      kind: 'repo',
+      workspaceId,
+      threadId: thread.threadId,
+      repositoryKeys: pinnedRepos,
+      repositoryKey: repoKey,
+    }
+  }
+  return undefined
+}
+
 export function WorkComposer({
   liveRepo,
   scope,
@@ -152,13 +177,12 @@ export function WorkComposer({
   const { thread } = view
   const { latestRunId } = thread
   const { action, alternateAction, stopTarget, mutationKey, invalidateFactory } = state
-  const files = draft.mentions?.some((item) => item.kind === 'file')
+  const liveFiles = draft.mentions?.some((item) => item.kind === 'file' && item.fileTarget?.kind === 'live')
   const steer = action === 'steer' || alternateAction === 'steer'
   const [, sending, reply, stop, submitReply] = state.mutations
   const queue = useThreadQueue(account, view.delivery ? view : undefined, mutationKey, invalidateFactory)
   const slash = useThreadSlashActions(scope, account, view, invalidateFactory)
-  const isForemanTarget = view.foreman?.target === 'foreman'
-  const target = isForemanTarget ? (thread.detail.botId ?? undefined) : undefined
+  const target = view.foreman?.target === 'foreman' ? (thread.detail.botId ?? undefined) : undefined
   const choice = draft.foremanModel ?? (view.foreman?.turnId ? (view.foreman.choice ?? null) : undefined)
   const menu = useForemanMenu(scope, account.workspace.id, target, {
     choice,
@@ -175,6 +199,13 @@ export function WorkComposer({
     update({ foremanModel: draft.foremanModel ?? firstChoice, ...patch })
   })
   const worker = useWorkerPicker(scope, view, working, draft, change, sending, reply.error)
+  const fileTarget = resolveWorkComposerFileTarget(
+    view,
+    account.workspace.id,
+    liveRepo,
+    steer,
+    Boolean(draft.attachments?.length),
+  )
   return (
     <Composer
       online={online}
@@ -182,20 +213,16 @@ export function WorkComposer({
       workspaceId={account.workspace.id}
       botId={thread.detail.botId ?? undefined}
       bots={bots}
-      attachmentScope={!files && action ? threadUploadScope(view) : undefined}
-      fileTarget={
-        !isDesktop() && steer && liveRepo && latestRunId && !draft.attachments?.length
-          ? { ...liveRepo, runId: latestRunId }
-          : undefined
-      }
+      attachmentScope={!liveFiles && action ? threadUploadScope(view) : undefined}
+      fileTarget={fileTarget}
       threadCommandTarget={latestRunId ? { issueId: thread.issueId, runId: latestRunId } : undefined}
       draft={draft}
       update={change}
       review={review}
       welcome={false}
       working={working}
-      activeReply={working ? (files && steer ? 'steer' : action) : undefined}
-      alternateReply={working && !files ? alternateAction : undefined}
+      activeReply={working ? (liveFiles && steer ? 'steer' : action) : undefined}
+      alternateReply={working && !liveFiles ? alternateAction : undefined}
       commands={view.runtimeCommands?.commands}
       slashCapabilities={{
         canCompact: Boolean(latestRunId),
@@ -248,7 +275,7 @@ export function WorkComposer({
             foremanModel: worker.choice ? menu.picked : (draft.foremanModel ?? firstChoice),
             modelChoice: worker.choice,
           },
-          files && steer ? 'steer' : delivery,
+          liveFiles && steer ? 'steer' : delivery,
         )
       }}
     />

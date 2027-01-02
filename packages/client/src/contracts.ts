@@ -1,5 +1,6 @@
 import * as z from 'zod/mini'
 import type { DataUIPart, ReasoningUIPart, TextUIPart } from 'ai'
+import type { ReferencedFile } from './composer-shared'
 import type { CardEnvelope } from './thread-card-envelope'
 import { factoryTurn } from './factory-schemas'
 
@@ -67,8 +68,15 @@ export type ThreadStart = {
       expectedUnavailableDeviceId?: string
       attachmentDraftId?: string
       repositoryKeys?: string[]
+      referencedFiles?: ReferencedFile[]
     }
-  | { surface: 'bot'; expectedUnavailableDeviceId?: never; attachmentDraftId?: never; repositoryKeys?: never }
+  | {
+      surface: 'bot'
+      expectedUnavailableDeviceId?: never
+      attachmentDraftId?: never
+      repositoryKeys?: never
+      referencedFiles?: never
+    }
 )
 
 export type ToolCall = {

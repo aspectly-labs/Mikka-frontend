@@ -1,4 +1,9 @@
-import { sendFileMentions } from './fileMentions'
+import {
+  extractReferencedFiles,
+  sameFileTarget,
+  sendFileMentions,
+  validateRepoFileMentions,
+} from './fileMentions'
 import { i18n } from '@mikka/i18n'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bot, Command, Detail, InstalledSkill, Schedule } from '@mikka/client'
@@ -568,7 +573,7 @@ describe('@ Mentions and / Slash Command Popovers', () => {
       t,
       workspaceId: WS_ID,
       bots,
-      fileTarget: { workspaceId: WS_ID, runId: RUN_ID, repoId: FILE_ID },
+      fileTarget: { kind: 'live', workspaceId: WS_ID, runId: RUN_ID, repoId: FILE_ID },
     })
     const results = await loader('', new AbortController().signal)
     expect(spy).toHaveBeenCalledTimes(3)
@@ -590,7 +595,7 @@ describe('@ Mentions and / Slash Command Popovers', () => {
 
   it('surfaces real mention lookup failures via onError, ignores unavailable worktrees and aborts, and clears on recovery', async () => {
     const { composerApi } = await loadComposerApi()
-    const target = { workspaceId: WS_ID, runId: RUN_ID, repoId: FILE_ID }
+    const target = { kind: 'live' as const, workspaceId: WS_ID, runId: RUN_ID, repoId: FILE_ID }
     const onError = vi.fn()
     const filesSpy = vi.spyOn(composerApi, 'workspaceFiles')
     const searchSpy = vi.spyOn(composerApi, 'searchMentions')
@@ -636,8 +641,8 @@ describe('@ Mentions and / Slash Command Popovers', () => {
 
   it('surfaces real createFileMention errors without masking, clears on removal, distinguishes stale target, and aborts on unmount', async () => {
     const { composerApi } = await loadComposerApi()
-    const targetA = { workspaceId: WS_ID, runId: RUN_ID, repoId: TASK_ID }
-    const targetB = { workspaceId: WS_ID, runId: BOT_ID, repoId: TASK_ID }
+    const targetA = { kind: 'live' as const, workspaceId: WS_ID, runId: RUN_ID, repoId: TASK_ID }
+    const targetB = { kind: 'live' as const, workspaceId: WS_ID, runId: BOT_ID, repoId: TASK_ID }
     let draft: Draft = { text: '@src/App.tsx ' }
     let currentTarget: typeof targetA | undefined = targetA
     const render = () =>
@@ -737,7 +742,7 @@ describe('@ Mentions and / Slash Command Popovers', () => {
 
   it('binds selected file IDs to the original workspace and worker and never downgrades to text', async () => {
     const { composerApi } = await loadComposerApi()
-    const target = { workspaceId: WS_ID, runId: RUN_ID, repoId: TASK_ID }
+    const target = { kind: 'live' as const, workspaceId: WS_ID, runId: RUN_ID, repoId: TASK_ID }
     const file = { kind: 'file' as const, label: 'a.ts', start: 0, end: 5, id: FILE_ID, fileTarget: target }
     const expired = new ApiError(409, 'workspace_request_expired', 'expired-request')
     const send = vi.spyOn(composerApi, 'submitFileMentions').mockRejectedValue(expired)
@@ -758,6 +763,268 @@ describe('@ Mentions and / Slash Command Popovers', () => {
     } finally {
       send.mockRestore()
     }
+  })
+
+  it('compares repo FileMentionTarget order-independently without mutating inputs and validates referencedFiles', () => {
+    const repoA = 'v2/github.com/aspectly-labs/Mikka'
+    const repoB = 'v2/github.com/aspectly-labs/Mikka-frontend'
+    const keys1 = [repoB, repoA]
+    const keys2 = [repoA, repoB]
+    const target1 = {
+      kind: 'repo' as const,
+      workspaceId: WS_ID,
+      environmentId: TASK_ID,
+      repositoryKeys: keys1,
+    }
+    const target2 = {
+      kind: 'repo' as const,
+      workspaceId: WS_ID,
+      environmentId: TASK_ID,
+      repositoryKeys: keys2,
+    }
+    const narrowed = {
+      kind: 'repo' as const,
+      workspaceId: WS_ID,
+      environmentId: TASK_ID,
+      repositoryKeys: [repoA],
+    }
+    expect(sameFileTarget(target1, target2)).toBe(true)
+    expect(keys1).toEqual([repoB, repoA])
+    expect(sameFileTarget(target1, narrowed)).toBe(false)
+    expect(
+      sameFileTarget(target1, { kind: 'live', workspaceId: WS_ID, runId: RUN_ID, repoId: TASK_ID }),
+    ).toBe(false)
+
+    const threadTarget = {
+      kind: 'repo' as const,
+      workspaceId: WS_ID,
+      threadId: RUN_ID,
+      repositoryKeys: [repoA, repoB],
+    }
+    const mentions = [
+      {
+        kind: 'file' as const,
+        id: `${repoA}::README.md`,
+        label: 'README.md',
+        repositoryKey: repoA,
+        path: 'README.md',
+        fileTarget: threadTarget,
+        start: 0,
+        end: 10,
+      },
+      {
+        kind: 'file' as const,
+        id: `${repoB}::README.md`,
+        label: 'README.md',
+        repositoryKey: repoB,
+        path: 'README.md',
+        fileTarget: threadTarget,
+        start: 11,
+        end: 21,
+      },
+      {
+        kind: 'file' as const,
+        id: `${repoA}::README.md`,
+        label: 'README.md',
+        repositoryKey: repoA,
+        path: 'README.md',
+        fileTarget: threadTarget,
+        start: 22,
+        end: 32,
+      },
+    ]
+    expect(extractReferencedFiles(mentions)).toEqual([
+      { repositoryKey: repoA, path: 'README.md' },
+      { repositoryKey: repoB, path: 'README.md' },
+    ])
+    expect(validateRepoFileMentions(mentions, WS_ID, RUN_ID)).toEqual([
+      { repositoryKey: repoA, path: 'README.md' },
+      { repositoryKey: repoB, path: 'README.md' },
+    ])
+    expect(() => validateRepoFileMentions(mentions, BOT_ID, RUN_ID)).toThrow()
+    expect(() => validateRepoFileMentions(mentions, WS_ID, BOT_ID)).toThrow()
+  })
+
+  it('loads repo_file mentions with multi-repo descriptions, selects synchronously without createFileMention, enforces max 5, and invalidates on repo removal', async () => {
+    const { composerApi } = await loadComposerApi()
+    const repoA = 'v2/github.com/aspectly-labs/Mikka'
+    const repoB = 'v2/github.com/aspectly-labs/Mikka-frontend'
+    const multiTarget = {
+      kind: 'repo' as const,
+      workspaceId: WS_ID,
+      environmentId: TASK_ID,
+      repositoryKeys: [repoA, repoB],
+    }
+    const singleTarget = {
+      kind: 'repo' as const,
+      workspaceId: WS_ID,
+      environmentId: TASK_ID,
+      repositoryKeys: [repoA],
+      repositoryKey: repoA,
+    }
+    const repoSearchSpy = vi.spyOn(composerApi, 'searchRepositoryFiles').mockResolvedValueOnce({
+      items: [
+        {
+          type: 'repo_file',
+          id: `${repoA}::README.md`,
+          repositoryKey: repoA,
+          repository: 'aspectly-labs/Mikka',
+          path: 'README.md',
+        },
+        {
+          type: 'repo_file',
+          id: `${repoB}::README.md`,
+          repositoryKey: repoB,
+          repository: 'aspectly-labs/Mikka-frontend',
+          path: 'README.md',
+        },
+      ],
+    })
+    const searchMentionsSpy = vi
+      .spyOn(composerApi, 'searchMentions')
+      .mockResolvedValue({ type: 'thread', items: [] })
+    const createSpy = vi.spyOn(composerApi, 'createFileMention')
+
+    const multiLoader = createMentionLoader({ t, workspaceId: WS_ID, fileTarget: multiTarget })
+    const multiChoices = await multiLoader('README', new AbortController().signal)
+    expect(
+      multiChoices.map((c) => ({
+        value: c.value,
+        label: c.label,
+        description: c.description,
+        repositoryKey: c.repositoryKey,
+        path: c.path,
+      })),
+    ).toEqual([
+      {
+        value: `file:${repoA}::README.md`,
+        label: 'README.md',
+        description: 'aspectly-labs/Mikka',
+        repositoryKey: repoA,
+        path: 'README.md',
+      },
+      {
+        value: `file:${repoB}::README.md`,
+        label: 'README.md',
+        description: 'aspectly-labs/Mikka-frontend',
+        repositoryKey: repoB,
+        path: 'README.md',
+      },
+    ])
+
+    repoSearchSpy.mockResolvedValueOnce({
+      items: [
+        {
+          type: 'repo_file',
+          id: `${repoA}::src/index.ts`,
+          repositoryKey: repoA,
+          repository: 'aspectly-labs/Mikka',
+          path: 'src/index.ts',
+        },
+      ],
+    })
+    const singleChoices = await createMentionLoader({ t, workspaceId: WS_ID, fileTarget: singleTarget })(
+      'index',
+      new AbortController().signal,
+    )
+    expect(singleChoices[0]?.description).toBeUndefined()
+
+    const onError = vi.fn()
+    repoSearchSpy.mockRejectedValueOnce(new ApiError(500, 'unavailable', 'req_repo_500'))
+    await createMentionLoader({ t, workspaceId: WS_ID, fileTarget: multiTarget, onError })(
+      'x',
+      new AbortController().signal,
+    )
+    expect(onError).toHaveBeenLastCalledWith('Connection failed. Try again.')
+
+    // Synchronous zero-network selection in Composer + invalidation when repo is removed
+    let draft: Draft = { text: '@README.md ' }
+    let currentTarget = multiTarget
+    const onSubmit = vi.fn()
+    const render = () =>
+      renderRoot(() =>
+        Composer({
+          online: true,
+          workspaceId: WS_ID,
+          fileTarget: currentTarget,
+          draft,
+          update: (patch) => {
+            draft = { ...draft, ...patch }
+          },
+          welcome: false,
+          slashCapabilities: { canSideQuestion: true },
+          submit: onSubmit,
+        }),
+      )
+    const alerts = (tree: unknown) =>
+      findAll(tree, (el) => el.props?.role === 'alert').map((el) => collectText(el))
+    const sendDisabled = (tree: unknown) =>
+      findAll(tree, (el) => el.type === 'mock-button' && el.props?.type === 'submit')[0].props?.disabled
+
+    const tree1 = render()
+    const textarea = findAll(tree1, (el) => el.type === 'mock-textarea')[0]
+    const inputRef = textarea.props?.inputRef as { current: HTMLTextAreaElement | null }
+    inputRef.current = { value: draft.text, selectionStart: draft.text.length } as HTMLTextAreaElement
+    await callHandler(textarea, 'onSelectMention', 0, multiChoices[0])
+    expect(createSpy).not.toHaveBeenCalled()
+    expect(draft.mentions).toEqual([
+      {
+        kind: 'file',
+        id: `${repoA}::README.md`,
+        label: 'README.md',
+        repositoryKey: repoA,
+        path: 'README.md',
+        fileTarget: multiTarget,
+        start: 0,
+        end: 10,
+      },
+    ])
+    expect(alerts(render())).toEqual([])
+    expect(sendDisabled(render())).toBe(false)
+
+    // Removing repoB invalidates stale target cleanly
+    currentTarget = singleTarget
+    expect(alerts(render())).toEqual(['Remove the file mention and select it again.'])
+    expect(sendDisabled(render())).toBe(true)
+
+    // Idle Foreman replyChoices forwards referencedFiles only when non-empty
+    const idleView = {
+      thread: {
+        id: RUN_ID,
+        threadId: RUN_ID,
+        issueId: null,
+        factoryTaskId: null,
+        latestRunId: null,
+        status: 'succeeded',
+        stopping: false,
+        ownedByCurrentUser: true,
+        replyAvailable: true,
+        prompt: 'Hi',
+        detail: { botId: BOT_ID },
+      },
+      foreman: {
+        target: 'foreman' as const,
+        turnId: TASK_ID,
+        model: null,
+        turns: [],
+        repositoryKeys: [repoA],
+      },
+    } as unknown as Detail
+    expect(replyChoices(idleView, { text: 'Check @README.md' }, undefined, [])).not.toHaveProperty(
+      'referencedFiles',
+    )
+    expect(
+      replyChoices(idleView, { text: 'Check @README.md' }, undefined, [
+        { repositoryKey: repoA, path: 'README.md' },
+      ]),
+    ).toMatchObject({
+      expectedTurnId: TASK_ID,
+      referencedFiles: [{ repositoryKey: repoA, path: 'README.md' }],
+    })
+
+    repoSearchSpy.mockRestore()
+    searchMentionsSpy.mockRestore()
+    createSpy.mockRestore()
   })
 
   it('builds slash commands prioritizing frontend quick actions, filtering unsupported host commands, deduplicating skills, and adding automations without fake /fork', () => {

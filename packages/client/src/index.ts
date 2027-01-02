@@ -289,6 +289,8 @@ export {
   type FileMentionTarget,
   type MentionSearchItem,
   type MentionSearchType,
+  type ReferencedFile,
+  type RepoFileMentionItem,
   type StructuredMention,
   type StructuredMentionKind,
 } from './composer-shared'

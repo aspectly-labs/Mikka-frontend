@@ -1,4 +1,4 @@
-import type { api, Detail } from '@mikka/client'
+import type { api, Detail, ReferencedFile } from '@mikka/client'
 import type { Draft } from './Composer'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 
@@ -31,6 +31,7 @@ export function replyChoices(
   current: Detail,
   draft: Draft,
   deliveryOverride?: 'queue' | 'steer',
+  referencedFiles?: ReferencedFile[],
 ): Parameters<typeof api.replyToThread>[5] {
   if (deliveryOverride) return { delivery: deliveryOverride }
   if (current.foreman?.target === 'worker') {
@@ -48,6 +49,7 @@ export function replyChoices(
         attachmentDraftId: draft.attachments?.[0]?.target?.draftId,
         foremanModel: draft.foremanModel,
         workerModel: draft.modelChoice,
+        ...(referencedFiles?.length ? { referencedFiles } : {}),
       }
     : draft.modelChoice
       ? { modelChoice: draft.modelChoice }

@@ -4,6 +4,7 @@ import { ApiError, describeError, loadComposerApi, personMessageFiles } from './
 import { composerApi, supportedChatFile } from './composer-api'
 import { chatFileReference, formatTextWithMentions, withChatFiles } from './composer-shared'
 import { queueChangeResult } from './thread'
+import { foreman } from './thread-foreman'
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111'
 const BOT_ID = '22222222-2222-4222-8222-222222222222'
@@ -61,7 +62,7 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
   })
 
   it('lists live workspace files, creates file mentions with AbortSignal, and submits steer file mentions', async () => {
-    const target = { workspaceId: WORKSPACE_ID, runId: RUN_ID, repoId: TASK_ID }
+    const target = { kind: 'live' as const, workspaceId: WORKSPACE_ID, runId: RUN_ID, repoId: TASK_ID }
     const seen: { url: string; body?: unknown; signal?: AbortSignal | null; idempotencyKey?: string }[] = []
     vi.stubGlobal(
       'fetch',
@@ -73,7 +74,7 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
         if (url.includes('/workspace/files?')) {
           return jsonResponse({
             ok: true,
-            identity: target,
+            identity: { workspaceId: WORKSPACE_ID, runId: RUN_ID, repoId: TASK_ID },
             entries: [
               { kind: 'directory', path: 'src' },
               { kind: 'file', path: 'src/App.tsx' },
@@ -128,6 +129,94 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
       requestId: BOT_ID,
     })
     expect(seen[2].idempotencyKey).toBe(BOT_ID)
+  })
+
+  it('searches repository files for New chat and idle threads with Zod parsing, unavailableReason, error propagation, and AbortSignal', async () => {
+    const repoA = 'v2/github.com/aspectly-labs/Mikka'
+    const repoB = 'v2/github.com/aspectly-labs/Mikka-frontend'
+    const seen: { url: string; signal?: AbortSignal | null }[] = []
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async (input: string | URL, init?: RequestInit) => {
+        seen.push({ url: String(input), signal: init?.signal })
+        return jsonResponse({
+          items: [
+            {
+              type: 'repo_file',
+              id: `${repoA}::README.md`,
+              repositoryKey: repoA,
+              repository: 'aspectly-labs/Mikka',
+              path: 'README.md',
+            },
+            {
+              type: 'repo_file',
+              id: `${repoB}::README.md`,
+              repositoryKey: repoB,
+              repository: 'aspectly-labs/Mikka-frontend',
+              path: 'README.md',
+            },
+          ],
+        })
+      })
+      .mockImplementationOnce(async (input: string | URL, init?: RequestInit) => {
+        seen.push({ url: String(input), signal: init?.signal })
+        return jsonResponse({ items: [], unavailableReason: 'github_not_connected' })
+      })
+      .mockImplementationOnce(async () => jsonResponse({ items: [{ type: 'wrong', id: 'bad' }] }))
+      .mockImplementationOnce(async () =>
+        jsonResponse({ error: { code: 'unavailable', message: 'Upstream down' } }, 500, 'req_repo_500'),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const ac1 = new AbortController()
+    const envRes = await composerApi.searchRepositoryFiles(
+      {
+        kind: 'repo',
+        workspaceId: WORKSPACE_ID,
+        environmentId: TASK_ID,
+        repositoryKeys: [repoA, repoB],
+        repositoryKey: repoA,
+      },
+      'README',
+      ac1.signal,
+    )
+    expect(envRes.items).toHaveLength(2)
+    const envParams = new URL(seen[0].url, 'http://localhost').searchParams
+    expect(envParams.get('workspaceId')).toBe(WORKSPACE_ID)
+    expect(envParams.get('type')).toBe('repo_file')
+    expect(envParams.get('q')).toBe('README')
+    expect(envParams.get('environmentId')).toBe(TASK_ID)
+    expect(envParams.get('repositoryKeys')).toBe(`${repoA},${repoB}`)
+    expect(envParams.get('repositoryKey')).toBe(repoA)
+    expect(envParams.get('limit')).toBe('25')
+    expect(envParams.get('threadId')).toBeNull()
+    expect(seen[0].signal).toBeDefined()
+
+    const ac2 = new AbortController()
+    const threadRes = await composerApi.searchRepositoryFiles(
+      {
+        kind: 'repo',
+        workspaceId: WORKSPACE_ID,
+        threadId: RUN_ID,
+        environmentId: TASK_ID,
+        repositoryKeys: [repoA],
+      },
+      'pkg',
+      ac2.signal,
+    )
+    expect(threadRes).toEqual({ items: [], unavailableReason: 'github_not_connected' })
+    const threadParams = new URL(seen[1].url, 'http://localhost').searchParams
+    expect(threadParams.get('threadId')).toBe(RUN_ID)
+    expect(threadParams.get('environmentId')).toBeNull()
+    expect(threadParams.get('repositoryKeys')).toBeNull()
+
+    await expect(
+      composerApi.searchRepositoryFiles({ kind: 'repo', workspaceId: WORKSPACE_ID }, 'bad', ac2.signal),
+    ).rejects.toThrow()
+
+    await expect(
+      composerApi.searchRepositoryFiles({ kind: 'repo', workspaceId: WORKSPACE_ID }, 'err', ac2.signal),
+    ).rejects.toMatchObject({ status: 500, requestId: 'req_repo_500' })
   })
 
   it('shows encoded filenames on sent messages without turning ordinary text into downloads', () => {
@@ -392,5 +481,22 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
     expect(formatted).toBe(
       `Check [[issue:${TASK_ID}]] and [[run:${RUN_ID}]] with @src/App.tsx and https://github.com/org/repo/pull/9`,
     )
+  })
+
+  it('parses pinned repositoryKeys and normalizes repositories on foreman thread detail', () => {
+    const repoA = 'v2/github.com/aspectly-labs/Mikka'
+    const repoB = 'v2/github.com/aspectly-labs/Mikka-frontend'
+    const base = { turnId: null, target: 'foreman' as const, model: null, turns: [] }
+    expect(foreman.parse({ ...base, repositoryKeys: [repoA, repoB] }).repositoryKeys).toEqual([repoA, repoB])
+    expect(
+      foreman.parse({
+        ...base,
+        repositories: [
+          { key: repoA, baseBranch: 'main' },
+          { key: repoB, baseBranch: null },
+        ],
+      }).repositoryKeys,
+    ).toEqual([repoA, repoB])
+    expect(() => foreman.parse({ ...base, repositoryKeys: ['   '] })).toThrow()
   })
 })
