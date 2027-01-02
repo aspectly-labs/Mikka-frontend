@@ -249,13 +249,14 @@ function useInspectorTabItems({
     {
       value: 'files',
       label: t('Files'),
-      badge: filesQuery.data?.files.length,
+      badge: filesQuery.data?.files.length || undefined,
       content: (
         <InspectorFilesTab
           scope={scope}
           owned={owned}
           latestRunId={latestRunId}
           active={inspectorTab === 'files'}
+          working={ACTIVE_THREAD_STATUSES.has(history.thread.status)}
           data={filesQuery.data}
           error={filesQuery.error}
           isPending={filesQuery.isPending}
