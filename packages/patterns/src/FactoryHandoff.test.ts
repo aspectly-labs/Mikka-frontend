@@ -295,6 +295,10 @@ it('offers only the current readable plan to an authorized Thread or Inbox decis
   const specification = {
     runId,
     digest: 'a'.repeat(64),
+    previousRevision: {
+      feedback: 'Include keyboard navigation.',
+      plan: { title: null, summary: 'Search by title.', sections: [], criteria: [] },
+    },
     title: 'Keyboard search',
     summary: null,
     sections: [{ heading: 'Query', items: ['Search by title.'] }],

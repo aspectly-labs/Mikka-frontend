@@ -50,7 +50,9 @@ export function localizeBuiltInEvent(event: string): string {
   return humanizeTriggerSlug(event)
 }
 
-function formatEventLabel(item: EventTriggerItem): string {
+export function formatEventLabel(
+  item: Pick<EventTriggerItem, 'source' | 'event' | 'toolkit' | 'trigger'>,
+): string {
   if (item.source === 'composio') {
     const slug = (item.toolkit ?? '').toLowerCase()
     const app =
@@ -161,9 +163,9 @@ function AutomationTableRow({ item, ...actions }: AutomationTableActions & { ite
   const pinnedLabel = t('Pinned', { ns: 'shell' })
   const active = item.status === 'active'
   const isOwner = item.owner_id === actions.currentAccountId
-  const canManage = isOwner && (active || item.status === 'paused')
+  const canManage = isOwner && !item.code_review && (active || item.status === 'paused')
   const menuItems = [
-    ...(isOwner && active
+    ...(canManage && active
       ? [
           {
             id: 'run',

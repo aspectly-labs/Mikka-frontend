@@ -55,12 +55,21 @@ function ComposerSlashMount({
   )
 }
 
+function useComposerShortcuts({ online, disabled, sendDisabled }: ComposerProps) {
+  const sendKey = useContext(SendKeyContext)
+  const [send, newline] = messageKeys[sendKey]
+  const hints = {
+    send: online && !disabled && !sendDisabled ? shortcutHint(send) : undefined,
+    newline: shortcutHint(newline),
+  }
+  const alternateHint = shortcutHint(sendKey === 'enter' ? 'Mod+Enter' : 'Mod+Shift+Enter')
+  return { sendKey, hints, alternateHint }
+}
+
 export function Composer(props: ComposerProps) {
   const { online, draft, update, welcome, disabled, working, activeReply, alternateReply } = props
   const { examples, placeholder, context, dock, review, attachmentScope } = props
-  const sendKey = useContext(SendKeyContext)
-  const hints = messageKeys[sendKey].map((binding) => shortcutHint(binding))
-  const alternateHint = shortcutHint(sendKey === 'enter' ? 'Mod+Enter' : 'Mod+Shift+Enter')
+  const { sendKey, hints, alternateHint } = useComposerShortcuts(props)
   const { image, attachments = [], text } = draft
   const ctrl = useComposerController(props)
   const retrySend = ctrl.dictating ? undefined : props.retrySend
@@ -135,7 +144,7 @@ export function Composer(props: ComposerProps) {
                 props={props}
                 ctrl={ctrl}
                 open={open}
-                sendShortcut={hints[0].aria}
+                sendShortcut={hints.send?.aria}
                 alternateLabels={alternateHint.labels}
               />
             )}
@@ -157,7 +166,7 @@ export function Composer(props: ComposerProps) {
         activeReply={activeReply}
         retrySend={props.retryError ? undefined : retrySend}
         charCount={getComposerCharCount(ctrl.payloadLength)}
-        hints={context ? undefined : hints}
+        hints={context || disabled ? undefined : hints}
       />
       {examples && !working && (
         <ComposerExamples

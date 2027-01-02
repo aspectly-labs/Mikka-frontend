@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Modal } from '@mikka/ui'
 import { useMutationState, useQuery } from '@tanstack/react-query'
@@ -48,7 +48,7 @@ export function summarizeDeviceCapabilities(device: DeviceSummaryInput, agents: 
   return { installed, extraAgents }
 }
 
-export function ComputersPanel({ scope, banner }: { scope: string; banner?: ReactNode }) {
+export function ComputersPanel({ scope }: { scope: string }) {
   const { t } = useTranslation('settings')
   const [adding, setAdding] = useState(false)
   const commands = useQuery({
@@ -72,7 +72,6 @@ export function ComputersPanel({ scope, banner }: { scope: string; banner?: Reac
           {t('Add device')}
         </Button>
       </header>
-      {banner}
       {adding && (
         <Modal
           title={t('Add device')}

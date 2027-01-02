@@ -10,9 +10,9 @@ import type { WorkspaceController } from './useWorkspaceController'
 
 type MenuItems = ComponentProps<typeof DropdownMenu>['items']
 
-function workspaceItems(account: Account, ctrl: WorkspaceController): MenuItems {
+export function workspaceChoices(account: Account, session: WorkspaceController['session']): MenuItems {
   const t = i18n.getFixedT(null, 'shell')
-  const workspaces: MenuItems = account.accounts.flatMap((owner) =>
+  return account.accounts.flatMap((owner) =>
     owner.choices.map((w) => {
       const selected = owner.id === account.currentAccountId && w.id === account.workspace.id
       return {
@@ -32,13 +32,17 @@ function workspaceItems(account: Account, ctrl: WorkspaceController): MenuItems 
           </>
         ),
         action: () => {
-          if (!selected) ctrl.session.mutate({ id: w.id, accountId: owner.id })
+          if (!selected) session.mutate({ id: w.id, accountId: owner.id })
         },
       }
     }),
   )
+}
+
+function workspaceItems(account: Account, ctrl: WorkspaceController): MenuItems {
+  const t = i18n.getFixedT(null, 'shell')
   return [
-    ...workspaces,
+    ...workspaceChoices(account, ctrl.session),
     { kind: 'separator', id: 'sep-ws' },
     { id: 'create', icon: <Plus />, label: t('Create workspace'), action: ctrl.openCreateWorkspace },
     { id: 'add', icon: <UserPlus />, label: t('Add account'), action: () => ctrl.setModal('account') },

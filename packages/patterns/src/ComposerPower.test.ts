@@ -353,6 +353,28 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
     else expect(onEdit).not.toHaveBeenCalled()
   })
 
+  it('offers only server-authorized directions and keeps the queue in server order', () => {
+    const onMove = vi.fn()
+    const items: QueuedSteeringItem[] = [
+      { id: 'a', text: 'First', status: 'queued', moveDownToken: 'b' },
+      { id: 'b', text: 'Second', status: 'queued', moveUpToken: 'a' },
+      { id: 'c', text: 'Behind an event', status: 'queued' },
+      { id: 'd', text: 'Sending', status: 'delivering' },
+    ]
+    const tree = renderRoot(() => AgentSteeringBar({ items, onMove, onCancel: vi.fn() }))
+    const menus = findAll(tree, (el) => el.type === 'mock-dropdown')
+    expect(menus).toHaveLength(2)
+    const options = menus.map((menu) => menu.props?.items as { label: string; action: () => void }[])
+    expect(options.map((menu) => menu.map((option) => option.label))).toEqual([['Move down'], ['Move up']])
+    options[0][0].action()
+    options[1][0].action()
+    expect(onMove.mock.calls).toEqual([
+      ['a', 'moveDown'],
+      ['b', 'moveUp'],
+    ])
+    expect(items.map((item) => item.id)).toEqual(['a', 'b', 'c', 'd'])
+  })
+
   it('edits queued steering pills inline with Save, Escape cancel, and auto-exit on delivery', () => {
     const onEdit = vi.fn()
     const onCancel = vi.fn()
@@ -609,27 +631,34 @@ describe('@ Mentions and / Slash Command Popovers', () => {
         createdAt: '2026-12-30T00:00:00Z',
       },
     ]
-    const automations: Schedule[] = [
-      {
-        id: 'a1',
-        version: 1,
-        owner_id: 'owner-1',
-        status: 'active',
-        definition: {
-          title: 'Nightly QA',
-          timezone: 'UTC',
-          timing: { kind: 'manual' },
-          task: { kind: 'dispatch_task', botId: BOT_ID, prompt: 'Run QA' },
-        },
-        next_at: null,
-        last_run_at: null,
-        pinned: false,
+    const automation: Schedule = {
+      id: 'a1',
+      version: 1,
+      owner_id: 'owner-1',
+      status: 'active',
+      definition: {
+        title: 'Nightly QA',
+        timezone: 'UTC',
+        timing: { kind: 'manual' },
+        task: { kind: 'dispatch_task', botId: BOT_ID, prompt: 'Run QA' },
       },
-    ]
+      next_at: null,
+      last_run_at: null,
+      pinned: false,
+      code_review: null,
+    }
     const choices = buildSlashCommandChoices(t, {
       commands: serverCommands,
       skills,
-      automations,
+      automations: [
+        automation,
+        {
+          ...automation,
+          id: 'managed',
+          code_review: { repository: 'v2/github.com/org/repo', enabled: true },
+        },
+        { ...automation, id: 'removed', code_review: 'unavailable' },
+      ],
       capabilities: {
         canCompact: true,
         canSideQuestion: true,
@@ -638,6 +667,7 @@ describe('@ Mentions and / Slash Command Popovers', () => {
         canClear: true,
       },
     })
+    expect(choices.filter((c) => c.kind === 'automation').map((c) => c.value)).toEqual(['automation:a1'])
     expect(choices.map((c) => c.label)).toEqual([
       'help',
       'review',

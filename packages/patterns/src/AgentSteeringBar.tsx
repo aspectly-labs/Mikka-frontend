@@ -1,14 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, CornerDownRight, LoaderCircle, Pencil, SendHorizontal, X } from 'lucide-react'
-import { Button, Textarea } from '@mikka/ui'
+import { ArrowUpDown, Check, CornerDownRight, LoaderCircle, Pencil, SendHorizontal, X } from 'lucide-react'
+import { Button, DropdownMenu, Textarea } from '@mikka/ui'
 import { personMessageFiles, type Detail } from '@mikka/client'
 import { isImeConfirming } from './shortcutGuards'
 import { shortcutHint } from './usePersonalPreferences'
 import { COMPOSER_MAX_LENGTH } from './composerShared'
 
 type PendingMessage = NonNullable<Detail['delivery']>['queued'][number]
-export type QueuedSteeringItem = Pick<PendingMessage, 'id' | 'text' | 'status' | 'canSendNow'> & {
+export type QueuedSteeringItem = Pick<
+  PendingMessage,
+  'id' | 'text' | 'status' | 'canSendNow' | 'moveUpToken' | 'moveDownToken'
+> & {
   queuedAt?: number | string
   steering?: boolean
 }
@@ -16,6 +19,7 @@ export type QueuedSteeringItem = Pick<PendingMessage, 'id' | 'text' | 'status' |
 export type AgentSteeringBarProps = {
   items: readonly QueuedSteeringItem[]
   disabled?: boolean
+  onMove?: (id: string, action: 'moveUp' | 'moveDown') => void
   onSteerNow?: (id: string) => void
   onEdit?: (id: string, text: string) => boolean | void | Promise<boolean | void>
   onCancel: (id: string) => void
@@ -109,6 +113,7 @@ function SteeringChip({
   onStartEdit,
   onSaveEdit,
   onAbortEdit,
+  onMove,
   onSteerNow,
   onEdit,
   onCancel,
@@ -121,6 +126,7 @@ function SteeringChip({
   onStartEdit: (text: string) => void
   onSaveEdit: (next: string) => void
   onAbortEdit: () => void
+  onMove?: AgentSteeringBarProps['onMove']
   onSteerNow?: (id: string) => void
   onEdit?: (id: string, text: string) => boolean | void | Promise<boolean | void>
   onCancel: (id: string) => void
@@ -171,6 +177,21 @@ function SteeringChip({
                   {item.steering ? t('Steering…') : t('Steer now')}
                 </Button>
               )}
+              {onMove && (item.moveUpToken || item.moveDownToken) && (
+                <DropdownMenu
+                  variant="icon"
+                  label={t('Reorder queued message')}
+                  title={t('Reorder queued message')}
+                  align="end"
+                  disabled={busy}
+                  items={[
+                    { id: 'up', label: t('Move up'), action: () => onMove(item.id, 'moveUp') },
+                    { id: 'down', label: t('Move down'), action: () => onMove(item.id, 'moveDown') },
+                  ].filter(({ id }) => (id === 'up' ? item.moveUpToken : item.moveDownToken))}
+                >
+                  <ArrowUpDown aria-hidden="true" />
+                </DropdownMenu>
+              )}
               {onEdit && (
                 <Button
                   variant="icon"
@@ -206,6 +227,7 @@ function SteeringChip({
 export function AgentSteeringBar({
   items,
   disabled,
+  onMove,
   onSteerNow,
   onEdit,
   onCancel,
@@ -290,6 +312,7 @@ export function AgentSteeringBar({
               }}
               onSaveEdit={(next) => saveEdit(item, next)}
               onAbortEdit={() => setEditingId(null)}
+              onMove={onMove}
               onSteerNow={onSteerNow}
               onEdit={onEdit}
               onCancel={onCancel}

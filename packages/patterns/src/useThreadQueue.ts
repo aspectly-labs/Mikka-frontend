@@ -15,10 +15,12 @@ export function useThreadQueue(
   const intents = useIntentKey()
   const [steeringId, setSteeringId] = useState<string | null>(null)
   type Change = Parameters<typeof api.changeQueuedThreadReply>[1]
-  const intent = (input: Change) =>
-    input.action === 'edit'
-      ? ['edit', input.runId, input.messageId, input.text].join(':')
-      : [input.action, input.runId, input.messageId].join(':')
+  const intent = (input: Change) => {
+    const key = [input.action, input.runId, input.messageId]
+    if (input.action === 'edit') key.push(input.text)
+    if ('neighborToken' in input) key.push(input.neighborToken)
+    return key.join(':')
+  }
   const change = useMutation({
     networkMode: 'always',
     mutationKey,
@@ -44,12 +46,18 @@ export function useThreadQueue(
     },
     onSettled: refresh,
   })
-  const apply = (messageId: string, action: 'cancel' | 'sendNow') => {
+  const apply = (messageId: string, action: 'cancel' | 'sendNow' | 'moveUp' | 'moveDown') => {
     const runId = current?.thread.latestRunId
     const item = current?.delivery?.queued.find((m) => m.id === messageId)
     if (!runId || item?.status !== 'queued' || client.isMutating({ mutationKey })) return
     if (action === 'sendNow' && (!current.delivery?.modes.includes('steer') || !item.canSendNow)) return
-    change.mutate({ issueId: current.thread.issueId, runId, messageId, action })
+    const target = { issueId: current.thread.issueId, runId, messageId }
+    if (action === 'moveUp' || action === 'moveDown') {
+      const neighborToken = action === 'moveUp' ? item.moveUpToken : item.moveDownToken
+      if (neighborToken) change.mutate({ ...target, action, neighborToken })
+      return
+    }
+    change.mutate({ ...target, action })
   }
   const applyEdit = async (messageId: string, text: string): Promise<boolean> => {
     const runId = current?.thread.latestRunId
@@ -78,6 +86,7 @@ export function useThreadQueue(
     change,
     clearError: clearAll.error,
     items: queuedItems,
+    onMove: (id: string, action: 'moveUp' | 'moveDown') => apply(id, action),
     onCancel: (id: string) => apply(id, 'cancel'),
     onEdit: (id: string, text: string) => applyEdit(id, text),
     onSteerNow: current?.delivery?.modes.includes('steer') ? (id: string) => apply(id, 'sendNow') : undefined,
