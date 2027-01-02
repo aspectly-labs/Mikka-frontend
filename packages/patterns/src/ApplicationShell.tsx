@@ -28,12 +28,17 @@ import { useScheduleActions } from './schedule'
 import {
   useWorkspaceController,
   useWorkspaceTabs,
-  type Drafts,
   type ScheduleActions,
-  type SetDrafts,
   type TabState,
 } from './useWorkspaceController'
 import { DesktopOffline } from './DesktopOffline'
+import {
+  nextSavedDrafts,
+  useWorkspaceDrafts,
+  WorkspaceSwitch,
+  type Drafts,
+  type SetDrafts,
+} from './workspaceDrafts'
 import { WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceRunningNowPill } from './RunningNowPill'
 import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
@@ -110,6 +115,7 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
   const slug = useMatches({ select: (matches) => (matches.at(-1)?.params as { slug?: string })?.slug })
   const client = useQueryClient()
   const navigate = useNavigate()
+  const [saved, setSaved] = useState<Record<string, Drafts>>({})
   const expectedUser = useRef<string | null>(null)
   const session = useQuery({
     queryKey: ['account'],
@@ -121,6 +127,7 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
         throw new Error('The active account did not match the login response')
       if (current) await enterScope(workspaceScope(current), signal)
       signal.throwIfAborted()
+      if (!current) setSaved({})
       expectedUser.current = null
       return current
     },
@@ -156,8 +163,10 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
       <Notice error={session.error} retry={session.refetch} />
     </main>
   )
+  if (isWorkAreaAccessDenied(session.error) && Object.keys(saved).length) setSaved({})
   if (session.isPending) return LOADING_FALLBACK
   async function signedIn(user: string) {
+    setSaved({})
     void client.cancelQueries()
     client.setQueryData(['account'], null)
     expectedUser.current = user
@@ -169,7 +178,13 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
   if (!account || !scope || isWorkAreaAccessDenied(session.error))
     return failure ?? <Auth siteOnly={siteOnly} done={signedIn} />
   return (
-    <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
+    <WorkspaceState
+      key={scope}
+      scope={scope}
+      workspace={account.workspace.id}
+      saved={saved}
+      setSaved={setSaved}
+    >
       {(drafts, setDrafts, scheduleActions, tabState) =>
         failure ??
         (slug || tabState.linkedWorkspace !== undefined ? (
@@ -235,10 +250,14 @@ function WorkerEntry({ scope, account, children }: { scope: string; account: Acc
 function WorkspaceState({
   scope,
   workspace,
+  saved,
+  setSaved,
   children,
 }: {
   scope: string
   workspace: string
+  saved: Record<string, Drafts>
+  setSaved: React.Dispatch<React.SetStateAction<Record<string, Drafts>>>
   children: (
     drafts: Drafts,
     setDrafts: SetDrafts,
@@ -246,14 +265,29 @@ function WorkspaceState({
     tabState: TabState,
   ) => React.ReactNode
 }) {
-  const [drafts, setDrafts] = useState<Drafts>({})
+  const { drafts, setDrafts } = useWorkspaceDrafts(
+    saved[scope],
+    Object.keys(saved).some((key) => key !== scope),
+  )
+  // Consume the snapshot once so clearing or sending a restored draft cannot resurrect it.
+  useEffect(() => {
+    setSaved((previous) => {
+      if (!previous[scope]) return previous
+      const next = { ...previous }
+      delete next[scope]
+      return next
+    })
+  }, [scope, setSaved])
+  function switchWorkspace(sameAccount: boolean) {
+    setSaved((previous) => nextSavedDrafts(previous, scope, drafts, sameAccount))
+  }
   const scheduleActions = useScheduleActions(scope, workspace)
   const tabState = useWorkspaceTabs(scope, workspace, drafts)
   return (
-    <>
+    <WorkspaceSwitch value={switchWorkspace}>
       {tabState.workAreas.editors}
       {children(drafts, setDrafts, scheduleActions, tabState)}
-    </>
+    </WorkspaceSwitch>
   )
 }
 
@@ -328,7 +362,10 @@ function Workspace({
                 open={(id) => ctrl.openSettingsSection('workers', id)}
               />
             )}
-            <div className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background">
+            <div
+              inert={ctrl.session.isPending && !ctrl.session.isPaused}
+              className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background"
+            >
               <SendKeyContext value={preferences.sendKey}>
                 <WorkspaceScreen
                   scope={scope}
