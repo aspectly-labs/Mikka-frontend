@@ -147,7 +147,8 @@ function appendFileChoices(
       })
       continue
     }
-    if (!matchesQuery(query, entry.path, entry.repository)) continue
+    const qualified = `${entry.repository}/${entry.path}`
+    if (!matchesQuery(query, entry.path, entry.repository, qualified)) continue
     pushUnique({
       value: encodeMentionValue('file', entry.id),
       label: entry.path,
@@ -156,7 +157,7 @@ function appendFileChoices(
       kind: 'file',
       repositoryKey: entry.repositoryKey,
       path: entry.path,
-      keywords: [entry.path, entry.repository, entry.repositoryKey],
+      keywords: [entry.path, entry.repository, qualified, entry.repositoryKey],
     })
   }
 }

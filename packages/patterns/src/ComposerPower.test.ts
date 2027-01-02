@@ -789,6 +789,15 @@ describe('@ Mentions and / Slash Command Popovers', () => {
       repositoryKeys: [repoA],
     }
     expect(sameFileTarget(target1, target2)).toBe(true)
+    expect(sameFileTarget({ ...target2, repositoryKey: repoA }, { ...target2, repositoryKey: repoB })).toBe(
+      true,
+    )
+    expect(
+      sameFileTarget(
+        { kind: 'repo', workspaceId: WS_ID, environmentId: TASK_ID, repositoryKeys: [repoA] },
+        { kind: 'repo', workspaceId: WS_ID, environmentId: TASK_ID, repositoryKey: repoA },
+      ),
+    ).toBe(true)
     expect(keys1).toEqual([repoB, repoA])
     expect(sameFileTarget(target1, narrowed)).toBe(false)
     expect(
@@ -912,6 +921,33 @@ describe('@ Mentions and / Slash Command Popovers', () => {
       },
     ])
 
+    // Cross-field repo/path query matches `${repository}/${path}` without dropping server results
+    const crossField = buildMentionChoices(
+      t,
+      undefined,
+      [
+        {
+          type: 'repo_file',
+          id: `${repoA}::README.md`,
+          repositoryKey: repoA,
+          repository: 'aspectly-labs/Mikka',
+          path: 'README.md',
+        },
+        {
+          type: 'repo_file',
+          id: `${repoB}::README.md`,
+          repositoryKey: repoB,
+          repository: 'aspectly-labs/Mikka-frontend',
+          path: 'README.md',
+        },
+      ],
+      [],
+      'Mikka/README',
+      true,
+    )
+    expect(crossField.map((c) => c.value)).toEqual([`file:${repoA}::README.md`])
+    expect(crossField[0]?.keywords).toContain('aspectly-labs/Mikka/README.md')
+
     repoSearchSpy.mockResolvedValueOnce({
       items: [
         {
@@ -937,9 +973,15 @@ describe('@ Mentions and / Slash Command Popovers', () => {
     )
     expect(onError).toHaveBeenLastCalledWith('Connection failed. Try again.')
 
-    // Synchronous zero-network selection in Composer + invalidation when repo is removed
+    // Synchronous zero-network selection in Composer + primary switch preservation + invalidation when repo is removed
     let draft: Draft = { text: '@README.md ' }
-    let currentTarget = multiTarget
+    let currentTarget: {
+      kind: 'repo'
+      workspaceId: string
+      environmentId: string
+      repositoryKeys: string[]
+      repositoryKey?: string
+    } = { ...multiTarget, repositoryKey: repoA }
     const onSubmit = vi.fn()
     const render = () =>
       renderRoot(() =>
@@ -974,7 +1016,7 @@ describe('@ Mentions and / Slash Command Popovers', () => {
         label: 'README.md',
         repositoryKey: repoA,
         path: 'README.md',
-        fileTarget: multiTarget,
+        fileTarget: currentTarget,
         start: 0,
         end: 10,
       },
@@ -982,8 +1024,19 @@ describe('@ Mentions and / Slash Command Popovers', () => {
     expect(alerts(render())).toEqual([])
     expect(sendDisabled(render())).toBe(false)
 
-    // Removing repoB invalidates stale target cleanly
-    currentTarget = singleTarget
+    // Changing primary repositoryKey (or toggling plan/delivery) within the same repositoryKeys set keeps mention valid
+    currentTarget = { ...multiTarget, repositoryKey: repoB }
+    expect(alerts(render())).toEqual([])
+    expect(sendDisabled(render())).toBe(false)
+
+    // Removing repoA from repositoryKeys marks mention from repoA broken as expected
+    currentTarget = {
+      kind: 'repo',
+      workspaceId: WS_ID,
+      environmentId: TASK_ID,
+      repositoryKeys: [repoB],
+      repositoryKey: repoB,
+    }
     expect(alerts(render())).toEqual(['Remove the file mention and select it again.'])
     expect(sendDisabled(render())).toBe(true)
 

@@ -7,7 +7,12 @@ import {
 } from '@mikka/client'
 
 export function canonicalRepoKeys(keys?: readonly string[]): string[] {
-  return keys?.length ? [...keys].sort((a, b) => a.localeCompare(b)) : []
+  return keys?.length ? [...new Set(keys)].sort((a, b) => a.localeCompare(b)) : []
+}
+
+function effectiveRepoKeys(target: Extract<FileMentionTarget, { kind: 'repo' }>): string[] {
+  if (target.repositoryKeys?.length) return canonicalRepoKeys(target.repositoryKeys)
+  return target.repositoryKey ? [target.repositoryKey] : []
 }
 
 export function fileTargetKey(target?: FileMentionTarget): string {
@@ -20,8 +25,7 @@ export function fileTargetKey(target?: FileMentionTarget): string {
     target.workspaceId,
     target.threadId ?? '',
     target.environmentId ?? '',
-    target.repositoryKey ?? '',
-    canonicalRepoKeys(target.repositoryKeys),
+    effectiveRepoKeys(target),
   ])
 }
 
@@ -29,17 +33,18 @@ export function parseFileTargetKey(key: string): FileMentionTarget | undefined {
   if (!key) return undefined
   const parsed = JSON.parse(key) as
     | ['live', string, string, string]
-    | ['repo', string, string, string, string, string[]]
+    | ['repo', string, string, string, string[]]
   if (parsed[0] === 'live') {
     return { kind: 'live', workspaceId: parsed[1], runId: parsed[2], repoId: parsed[3] }
   }
+  const repos = parsed[4]
   return {
     kind: 'repo',
     workspaceId: parsed[1],
     threadId: parsed[2] || undefined,
     environmentId: parsed[3] || undefined,
-    repositoryKey: parsed[4] || undefined,
-    repositoryKeys: parsed[5].length ? parsed[5] : undefined,
+    repositoryKeys: repos.length ? repos : undefined,
+    repositoryKey: repos.length === 1 ? repos[0] : undefined,
   }
 }
 
