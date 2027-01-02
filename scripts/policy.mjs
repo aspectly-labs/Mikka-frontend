@@ -2,7 +2,15 @@ import { globSync, readFileSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { strict as assert } from 'node:assert'
 import { parse } from 'yaml'
-import { inspect, isKeycap, checkPackages, checkTheme, checkWorkspaceStyles } from './rules.mjs'
+import {
+  inspect,
+  isKeycap,
+  checkPackages,
+  checkScriptBaselines,
+  checkSuppressions,
+  checkTheme,
+  checkWorkspaceStyles,
+} from './rules.mjs'
 
 const read = (file) => readFileSync(file, 'utf8')
 const registry = JSON.parse(read('packages/ui/registry.json'))
@@ -15,12 +23,18 @@ assert.deepEqual(
 assert(Object.keys(registry).length, 'U01 empty component registry')
 const errors = checkPackages(parse(read('pnpm-lock.yaml')))
 errors.push(...checkTheme(read('packages/ui/src/theme.css')))
+const scriptFiles = globSync(['scripts/**/*'], { withFileTypes: true })
+  .filter((file) => file.isFile())
+  .map((file) => file.parentPath + '/' + file.name)
+errors.push(...checkScriptBaselines(scriptFiles))
 const sources = globSync(['apps/*/src/**/*', 'packages/*/src/**/*'], { withFileTypes: true }).filter((file) =>
   file.isFile(),
 )
 assert(sources.length, 'No workspace sources checked')
+const checkedSources = new Set()
 for (const file of sources) {
   const name = file.parentPath + '/' + file.name
+  checkedSources.add(name)
   if (name === 'packages/ui/src/theme.css') continue
   if (name === 'packages/ui/src/workspace.css') {
     errors.push(...checkWorkspaceStyles(read(name)))
@@ -31,6 +45,18 @@ for (const file of sources) {
     continue
   }
   errors.push(...inspect(name, read(name), registry))
+}
+const extraSources = globSync(
+  ['apps/**/*.{ts,tsx,js,jsx,mjs,cjs}', 'packages/**/*.{ts,tsx,js,jsx,mjs,cjs}'],
+  { withFileTypes: true },
+).filter((file) => {
+  if (!file.isFile()) return false
+  const name = file.parentPath + '/' + file.name
+  return !checkedSources.has(name) && !/(?:^|\/)(?:dist|node_modules|coverage|\.turbo)\//.test(name)
+})
+for (const file of extraSources) {
+  const name = file.parentPath + '/' + file.name
+  errors.push(...checkSuppressions(name, read(name)))
 }
 
 const licenses = JSON.parse(

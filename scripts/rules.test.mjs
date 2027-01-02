@@ -1,6 +1,14 @@
 import { test, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { inspect, isKeycap, checkPackages, checkTheme, checkWorkspaceStyles } from './rules.mjs'
+import { globSync, readFileSync } from 'node:fs'
+import {
+  inspect,
+  isKeycap,
+  checkPackages,
+  checkScriptBaselines,
+  checkSuppressions,
+  checkTheme,
+  checkWorkspaceStyles,
+} from './rules.mjs'
 import registry from '../packages/ui/registry.json' with { type: 'json' }
 
 const app = 'apps/catalog/src/example.tsx'
@@ -213,5 +221,60 @@ test('U03 allows shared key caps, the actual key event, and ordinary code sample
   `,
       registry,
     ),
+  ).toEqual([])
+})
+
+test.each([
+  'scripts/anti-bloat-baseline.json',
+  'scripts/ci/lint-allowlist.json',
+  'scripts/nested/rule-exceptions.json',
+  'scripts/compat-ledger.json',
+  'scripts/CustomBaseline.JSON',
+])('M1 rejects baseline, allowlist, exception, or ledger JSON under scripts/: %s', (file) => {
+  expect(checkScriptBaselines([file])).toEqual([expect.stringContaining('M1')])
+})
+
+test('M1 allows non-baseline JSON files under scripts/ and passes the live scripts/ tree', () => {
+  expect(
+    checkScriptBaselines([
+      'scripts/shadcnio/catalog.json',
+      'scripts/shadcnio/vite-fs.json',
+      'scripts/shadcnio/package.json',
+      'packages/ui/registry.json',
+    ]),
+  ).toEqual([])
+  const liveScriptFiles = globSync(['scripts/**/*'], { withFileTypes: true })
+    .filter((file) => file.isFile())
+    .map((file) => file.parentPath + '/' + file.name)
+  expect(checkScriptBaselines(liveScriptFiles)).toEqual([])
+})
+
+test.each([
+  ['// @ts-ignore\nexport const x = 1'],
+  ['/* @ts-ignore legacy */ export const x = 1'],
+  ['// @ts-nocheck\nexport const x = 1'],
+  ['// oxlint-disable-next-line no-explicit-any\nexport const x = 1'],
+  ['/* oxlint-disable */ export const x = 1'],
+  ['// eslint-disable-next-line no-console\nexport const x = 1'],
+  ['export const x = 1 // eslint-disable-line'],
+  ['export const View = () => <div>{/* eslint-disable-next-line */}</div>'],
+  ['export function empty() { /* oxlint-disable */ }'],
+  ["export const View = () => <div>don't</div>\n// @ts-ignore\nexport const y = 1"],
+])('M2 rejects suppression directives in production source: %s', (source) => {
+  expect(inspect(app, source, registry).some((issue) => issue.includes('M2'))).toBe(true)
+  expect(checkSuppressions('packages/patterns/src/Sample.tsx', source).some((i) => i.includes('M2'))).toBe(
+    true,
+  )
+})
+
+test('M2 allows clean production code, string literals, and test/spec files', () => {
+  const clean = 'export const msg = "// @ts-ignore oxlint-disable eslint-disable"\nexport const ok = 1\n'
+  expect(checkSuppressions('packages/patterns/src/Clean.ts', clean)).toEqual([])
+  expect(inspect(app, clean, registry)).toEqual([])
+  expect(
+    checkSuppressions('packages/patterns/src/Sample.test.ts', '// @ts-ignore\nexport const x = 1'),
+  ).toEqual([])
+  expect(
+    checkSuppressions('apps/web/src/Sample.spec.tsx', '// oxlint-disable-next-line\nexport const x = 1'),
   ).toEqual([])
 })

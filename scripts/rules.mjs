@@ -147,11 +147,53 @@ function rendersPrimitive(ast, name, record) {
   )
 }
 
+const bannedBaselineFile = /(?:^|\/)[^/]*(?:baseline|allowlist|exception|ledger)[^/]*\.json$/i
+const bannedSuppression = /(?:@ts-ignore|@ts-nocheck|\b(?:oxlint|eslint)-disable\b)/
+const testSource = /\.(?:test|spec)\.[cm]?[jt]sx?$/
+
+// M1: Never allow baseline, allowlist, exception, or ledger JSON files under scripts/.
+export function checkScriptBaselines(files) {
+  return files
+    .map((file) => file.replace(/\\/g, '/'))
+    .filter((file) => file.startsWith('scripts/') && bannedBaselineFile.test(file))
+    .map((file) => `${file} M1 No baseline, allowlist, exception, or ledger JSON files under scripts/`)
+}
+
+// M2: Never allow type/lint suppression directives in production apps/ or packages/ sources.
+export function checkSuppressions(file, source, parsedAst) {
+  const normalized = file.replace(/\\/g, '/')
+  if (!/^(?:apps|packages)\//.test(normalized) || testSource.test(normalized)) return []
+  if (!bannedSuppression.test(source)) return []
+  const ast = parsedAst ?? ts.createSourceFile(normalized, source, ts.ScriptTarget.Latest, true)
+  const seen = new Set()
+  const issues = []
+  const scanRanges = (ranges) => {
+    if (!ranges) return
+    for (const range of ranges) {
+      if (seen.has(range.pos)) continue
+      seen.add(range.pos)
+      const match = bannedSuppression.exec(source.slice(range.pos, range.end))
+      if (!match) continue
+      const { line } = ast.getLineAndCharacterOfPosition(range.pos)
+      issues.push(
+        `${normalized}:${line + 1} M2 Forbidden suppression directive "${match[0]}" in production source`,
+      )
+    }
+  }
+  const walk = (node) => {
+    scanRanges(ts.getLeadingCommentRanges(source, node.pos))
+    scanRanges(ts.getTrailingCommentRanges(source, node.end))
+    for (const child of node.getChildren(ast)) walk(child)
+  }
+  walk(ast)
+  return issues
+}
+
 // Check module specifiers before resolution. A relative path to a workspace
 // package can resolve to the same physical file as its public export.
 export function inspect(file, source, registry) {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
-  const issues = []
+  const issues = checkSuppressions(file, source, ast)
   const inUI = file.startsWith(shared)
   const layer = file.split('/').slice(0, 2).join('/')
   const inClient = layer === 'packages/client'
