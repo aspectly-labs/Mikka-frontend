@@ -47,7 +47,7 @@ for (const file of sources) {
   errors.push(...inspect(name, read(name), registry))
 }
 const extraSources = globSync(
-  ['apps/**/*.{ts,tsx,js,jsx,mjs,cjs}', 'packages/**/*.{ts,tsx,js,jsx,mjs,cjs}'],
+  ['apps/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}', 'packages/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}'],
   { withFileTypes: true },
 ).filter((file) => {
   if (!file.isFile()) return false

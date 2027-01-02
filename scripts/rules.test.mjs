@@ -252,7 +252,10 @@ test('M1 allows non-baseline JSON files under scripts/ and passes the live scrip
 test.each([
   ['// @ts-ignore\nexport const x = 1'],
   ['/* @ts-ignore legacy */ export const x = 1'],
+  ['// @ts-expect-error\nexport const x = 1'],
+  ['/* @ts-expect-error legacy */ export const x = 1'],
   ['// @ts-nocheck\nexport const x = 1'],
+  ['// @TS-NOCHECK\nexport const x = 1'],
   ['// oxlint-disable-next-line no-explicit-any\nexport const x = 1'],
   ['/* oxlint-disable */ export const x = 1'],
   ['// eslint-disable-next-line no-console\nexport const x = 1'],
@@ -267,10 +270,23 @@ test.each([
   )
 })
 
-test('M2 allows clean production code, string literals, and test/spec files', () => {
+test('M2 allows clean production code, string literals, JSX text, and test/spec files', () => {
   const clean = 'export const msg = "// @ts-ignore oxlint-disable eslint-disable"\nexport const ok = 1\n'
+  const jsxText = [
+    'export const Help = () => (',
+    '  <div>',
+    '    <code>// @ts-ignore is forbidden</code>',
+    '    <pre>',
+    '      // oxlint-disable-next-line',
+    '    </pre>',
+    '    <span>/* eslint-disable */</span>',
+    '  </div>',
+    ')',
+  ].join('\n')
   expect(checkSuppressions('packages/patterns/src/Clean.ts', clean)).toEqual([])
   expect(inspect(app, clean, registry)).toEqual([])
+  expect(checkSuppressions('packages/patterns/src/Help.tsx', jsxText)).toEqual([])
+  expect(inspect(app, jsxText, registry)).toEqual([])
   expect(
     checkSuppressions('packages/patterns/src/Sample.test.ts', '// @ts-ignore\nexport const x = 1'),
   ).toEqual([])
