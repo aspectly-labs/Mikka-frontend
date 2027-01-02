@@ -216,7 +216,10 @@ export function useWorkThread(
   const cachedFiles = latestRunId
     ? client.getQueryData<ThreadFilesData | null>([scope, 'threadFiles', latestRunId])
     : undefined
-  const threadFiles = useMemo(() => cachedFiles?.files.map((file) => file.path) ?? undefined, [cachedFiles])
+  const threadFiles = useMemo(
+    () => cachedFiles?.files.filter((file) => file.repositoryKey === undefined).map((file) => file.path),
+    [cachedFiles],
+  )
   const paused = quotaForAccount(view, account)
   return {
     history,
