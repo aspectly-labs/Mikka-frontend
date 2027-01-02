@@ -159,14 +159,7 @@ export function ThreadLink({ item, open, active, title, label, children }: Threa
   )
 }
 
-export function CreateResource({
-  kind,
-  workspace,
-  environments,
-  close,
-  created,
-  done,
-}: {
+export function CreateResource(p: {
   kind: 'bot' | 'environment'
   workspace: string
   environments: UseQueryResult<{ environments: Environment[] }>
@@ -174,6 +167,9 @@ export function CreateResource({
   created: (bot?: Bot) => void
   done: (bot?: Bot) => void
 }) {
+  const { kind, workspace, close, created, done } = p
+  // Read query fields unconditionally so TanStack Query tracks `isFetching` / `isPending` on mount.
+  const { data, error, isError, isFetching, isPending, isSuccess, refetch } = p.environments
   const { t } = useTranslation('shell')
   const [factoryDraft, setFactoryDraft] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -181,7 +177,7 @@ export function CreateResource({
   const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
   const isBot = kind === 'bot' && factoryDraft === null
   const title = isBot ? t('New factory') : t('New workspace environment')
-  const options = environments.isSuccess ? environments.data.environments : []
+  const options = isSuccess ? data.environments : []
   const selected = options.find((e) => e.id === environment)
   const create = useMutation({
     mutationFn: async (environmentId: string | null): Promise<Bot | undefined> => {
@@ -199,7 +195,7 @@ export function CreateResource({
     setName(factoryDraft ?? '')
     resetIntent()
   }
-  const disabled = create.isPending || (isBot && (!selected || environments.isFetching))
+  const disabled = create.isPending || (isBot && (isFetching || !selected))
   return (
     <Modal closeLabel={t('Close')} title={title} close={close}>
       <form
@@ -230,8 +226,8 @@ export function CreateResource({
         {isBot && (
           <div className="flex items-center justify-between">
             <span>{t('Environment')}</span>
-            {environments.isError ? (
-              <Notice error={environments.error} retry={environments.refetch} />
+            {isError ? (
+              <Notice error={error} retry={refetch} />
             ) : options.length ? (
               <Picker
                 label={t('Choose environment')}
@@ -246,7 +242,7 @@ export function CreateResource({
                 <span className="truncate">{selected?.name ?? t('Choose environment')}</span>
                 <ChevronDown />
               </Picker>
-            ) : environments.isFetching || environments.isPending ? (
+            ) : isFetching || isPending ? (
               <span>{t('Loading…', { ns: 'common' })}</span>
             ) : (
               <Button variant="outline" disabled={create.isPending} onClick={switchForm}>
