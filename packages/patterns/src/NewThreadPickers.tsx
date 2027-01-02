@@ -59,17 +59,29 @@ function DeliveryPicker({ draft, change, locked, repositories }: Selection & { r
 
 export function threadRepositories(draft: Draft, env?: Environment) {
   const defaults = [...new Set(env?.repositoryKeys.map((key) => key.toLowerCase()))]
-  const repositories = env?.configuredRepositoryKeys
-    ? [...new Set(env.configuredRepositoryKeys.map((key) => key.toLowerCase()))]
+  const configurable = env?.configuredRepositoryKeys !== undefined
+  const repositories = configurable
+    ? [...new Set(env.configuredRepositoryKeys!.map((key) => key.toLowerCase()))]
     : defaults
-  const selected = draft.repositoryKeys ?? defaults
-  const canClear = defaults.length === 0
+  const selected = configurable ? (draft.repositoryKeys ?? defaults) : defaults
+  const canClear = configurable && defaults.length === 0
   const repositoryKey = draft.repositoryKey
   const repoMissing =
-    (!canClear && !selected.length) ||
+    (configurable && !canClear && !selected.length) ||
     selected.some((key) => !repositories.includes(key)) ||
     (!!repositoryKey && !selected.includes(repositoryKey))
-  return { repositories, selected, repositoryKey, repoMissing, canClear }
+  return { repositories, selected, repositoryKey, repoMissing, canClear, configurable }
+}
+
+export function toggleNeedsSpecPatch(
+  draft: Pick<Draft, 'needsSpec' | 'repositoryKey'>,
+  selected: readonly string[],
+) {
+  const needsSpec = draft.needsSpec ? undefined : true
+  return {
+    needsSpec,
+    repositoryKey: draft.repositoryKey ?? (needsSpec && selected.length === 1 ? selected[0] : undefined),
+  }
 }
 
 function RepositoryPicker({
@@ -79,7 +91,7 @@ function RepositoryPicker({
   selection,
 }: Selection & { selection: ReturnType<typeof threadRepositories> }) {
   const { t } = useTranslation('threads')
-  const { repositories, selected, repositoryKey, repoMissing } = selection
+  const { repositories, selected, repositoryKey, repoMissing, configurable } = selection
   const required = draft.delivery || draft.needsSpec
   if (repoMissing)
     return (
@@ -102,7 +114,7 @@ function RepositoryPicker({
     selected.length === 1
       ? formatRepositoryLabel(selected[0])
       : t('{{count, number}} repositories', { count: selected.length })
-  if (!repositories.length || (repositories.length === 1 && !selection.canClear))
+  if (!configurable || !repositories.length || (repositories.length === 1 && !selection.canClear))
     return (
       <Picker
         label={t('Repository')}
@@ -116,7 +128,11 @@ function RepositoryPicker({
             ? t('Repository unavailable')
             : required && !repositoryKey
               ? t('Repository')
-              : label}
+              : repositoryKey
+                ? formatRepositoryLabel(repositoryKey)
+                : configurable
+                  ? label
+                  : t('Default repository')}
         </span>
         <ChevronDown />
       </Picker>
@@ -206,14 +222,15 @@ export function useThreadPickers(
   useDraftDefaults(props.editor, menu.picked)
   const env = environments.find((e) => e.id === draft.environmentId)
   const selection = threadRepositories(draft, env)
-  const { repositories, selected, repositoryKey, repoMissing } = selection
+  const { repositories, selected, repositoryKey, repoMissing, configurable } = selection
   const requiresRepository = !!(draft.delivery || draft.needsSpec)
   const needsRepo = requiresRepository && !repositoryKey
   const noRepositories = requiresRepository && repositories.length === 0
   return {
     foremanModel: menu.picked,
     repositoryKey,
-    repositoryKeys: env ? selected : draft.repositoryKeys,
+    repositoryKeys: env ? (configurable ? selected : undefined) : draft.repositoryKeys,
+    supportsRepositorySelection: configurable,
     ready: menu.ready && (!draft.environmentId || !!env) && !repoMissing && !needsRepo,
     context: (
       <>
@@ -232,12 +249,7 @@ export function useThreadPickers(
               <Button
                 aria-pressed={!!draft.needsSpec}
                 disabled={locked}
-                onClick={() =>
-                  change({
-                    needsSpec: draft.needsSpec ? undefined : true,
-                    repositoryKey: repositoryKey ?? (selected.length === 1 ? selected[0] : undefined),
-                  })
-                }
+                onClick={() => change(toggleNeedsSpecPatch(draft, selected))}
               >
                 {draft.needsSpec ? '✓ ' : ''}
                 {t('Approve plan first')}
@@ -277,7 +289,7 @@ export function useThreadPickers(
         ) : (
           needsRepo && (
             <p role="status">
-              {selected.length > 0 && (repositories.length > 1 || selection.canClear)
+              {configurable && selected.length > 0 && (repositories.length > 1 || selection.canClear)
                 ? t('Choose a primary repository.')
                 : t('Choose a repository for this task.')}
             </p>

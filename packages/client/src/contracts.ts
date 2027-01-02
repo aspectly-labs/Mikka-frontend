@@ -63,7 +63,7 @@ export type ThreadStart = {
   repositoryKey?: string
 } & (
   | { surface?: undefined; expectedUnavailableDeviceId?: string; repositoryKeys?: string[] }
-  | { surface: 'bot'; expectedUnavailableDeviceId?: never }
+  | { surface: 'bot'; expectedUnavailableDeviceId?: never; repositoryKeys?: never }
 )
 
 export type ToolCall = {

@@ -1580,8 +1580,10 @@ test('switching factory resets narrowed multi-repo selection and primary reposit
   page,
 }) => {
   const repositoryKeys = ['v2/github.com/team/api', 'v2/github.com/team/web']
+  const firstEnvId = '00000000-0000-4000-8000-000000000090'
   const secondEnvId = '00000000-0000-4000-8000-000000000099'
   const secondBotId = '00000000-0000-4000-8000-000000000077'
+  const secondRepo = 'v2/github.com/team/mobile'
   await mockWorkspace(page, true, undefined, {
     withExtraBot: true,
     repositoryKeys: [repositoryKeys[0]],
@@ -1589,13 +1591,36 @@ test('switching factory resets narrowed multi-repo selection and primary reposit
   })
   await page.route('**/mikka/api/rpc', (route) => {
     const { action } = route.request().postDataJSON()
+    if (action === 'bots.listBotEnvironments')
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result: {
+            environments: [
+              {
+                id: firstEnvId,
+                name: '生产构建环境',
+                repositoryKeys: [repositoryKeys[0]],
+                configuredRepositoryKeys: repositoryKeys,
+              },
+              {
+                id: secondEnvId,
+                name: '预发构建环境',
+                repositoryKeys: [secondRepo],
+                configuredRepositoryKeys: [secondRepo],
+              },
+            ],
+          },
+        },
+      })
     if (action !== 'bots.listBotsForWorkspace') return route.fallback()
     return route.fulfill({
       json: {
         version: 1,
         ok: true,
         result: [
-          { ...bot, environmentId: '00000000-0000-4000-8000-000000000090' },
+          { ...bot, environmentId: firstEnvId },
           {
             ...bot,
             id: secondBotId,
@@ -1619,9 +1644,7 @@ test('switching factory resets narrowed multi-repo selection and primary reposit
   await expect(trigger).toHaveText('2 个仓库')
   await composer.getByRole('combobox', { name: '选择工厂', exact: true }).click()
   await page.getByRole('option', { name: '发布检查 Bot', exact: true }).click()
-  await expect(composer.getByRole('combobox', { name: '仓库', exact: true })).toHaveText(
-    'aspectly-labs/mikka-frontend',
-  )
+  await expect(composer.getByRole('combobox', { name: '仓库', exact: true })).toHaveText('team/mobile')
   const start = page.waitForRequest(
     (request) =>
       request.url().endsWith('/mikka/api/rpc') && request.postDataJSON().action === 'agents.startThread',
@@ -1631,7 +1654,7 @@ test('switching factory resets narrowed multi-repo selection and primary reposit
   expect(input).toMatchObject({
     botId: secondBotId,
     environmentId: secondEnvId,
-    repositoryKeys: ['aspectly-labs/mikka-frontend'],
+    repositoryKeys: [secondRepo],
   })
   expect(input).not.toHaveProperty('repositoryKey')
 })
@@ -1672,7 +1695,10 @@ for (const [label, delivery, needsSpec] of [
       (needsSpec ? ' after approval' : '') +
       ' in place and reuses a single request after disconnect',
     async ({ page }) => {
-      const { actions } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
+      const { actions } = await mockWorkspace(page, true, undefined, {
+        withExtraBot: true,
+        configuredRepositoryKeys: ['v2/github.com/aspectly-labs/mikka-frontend'],
+      })
       const environmentId = '00000000-0000-4000-8000-000000000090'
       const launches: Request[] = []
       const additional = '00000000-0000-4000-8000-000000000091'
