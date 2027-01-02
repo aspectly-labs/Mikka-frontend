@@ -333,7 +333,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
               />
             }
             allowImages={!local}
-            placeholder={botPlaceholder(t, local, empty, bot.name)}
+            placeholder={botPlaceholder(t, local, empty, name)}
             examples={empty ? examples.map(([l, i, p]) => [t(l), i, t(p)] as const) : undefined}
             welcome={empty}
             bots={local ? undefined : bots}

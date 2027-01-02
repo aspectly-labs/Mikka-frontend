@@ -288,6 +288,9 @@
     color: var(--foreground);
     box-shadow: var(--hairline-shadow);
   }
+  [data-slot='kbd'] {
+    box-shadow: var(--hairline-shadow);
+  }
 
   [data-slot='switch-field'] {
     align-items: flex-start;
@@ -631,6 +634,7 @@
 }
 [data-slot='tooltip-content'] [data-slot='kbd'] {
   background-color: color-mix(in oklab, var(--background) 15%, transparent);
+  box-shadow: none;
   color: var(--background);
 }
 :is(.btn, [data-slot='switch'], [data-slot='popover-close']):focus-visible {

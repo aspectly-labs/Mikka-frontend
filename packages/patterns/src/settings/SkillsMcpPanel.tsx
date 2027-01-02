@@ -142,7 +142,6 @@ type SkillsMcpTabsOpts = {
   catalogSearch: string
   setQuery: (q: string) => void
   setCatalogSearch: (q: string) => void
-  setShowAddMcp: (open: boolean) => void
   setShowCreateSkill: (open: boolean) => void
   setDrawerSelection: (selection: McpDrawerSelection) => void
   setConfirmRemoveMcp: (target: { id: string; name: string }) => void
@@ -174,11 +173,12 @@ function buildSkillsMcpTabs(opts: SkillsMcpTabsOpts) {
         personalMcp.isPending,
         filtered.filteredMcp,
         filtered.filteredWsMcp,
+        Boolean(opts.query.trim()),
+        () => opts.setQuery(''),
         toggleMcp,
         toggleWsMcp,
         removeMcp.isPending,
         opts.setConfirmRemoveMcp,
-        () => opts.setShowAddMcp(true),
         (server) => opts.setDrawerSelection({ kind: 'personal', id: server.id }),
         (server) => opts.setDrawerSelection({ kind: 'workspace', id: server.id }),
       ),
@@ -255,7 +255,6 @@ export function SkillsMcpPanel({ scope, workspaceId }: { scope: string; workspac
     catalogSearch,
     setQuery,
     setCatalogSearch,
-    setShowAddMcp,
     setShowCreateSkill,
     setDrawerSelection,
     setConfirmRemoveMcp,
@@ -277,10 +276,12 @@ export function SkillsMcpPanel({ scope, workspaceId }: { scope: string; workspac
             onChange={(e) => setQuery(e.currentTarget.value)}
           />
         </div>
-        <Button variant="outline" onClick={() => setShowAddMcp(true)}>
-          <Plus />
-          {t('Add MCP')}
-        </Button>
+        {activeTab !== 'skills' && (
+          <Button variant="outline" onClick={() => setShowAddMcp(true)}>
+            <Plus />
+            {t('Add MCP')}
+          </Button>
+        )}
       </div>
       <Notice
         error={panelError}

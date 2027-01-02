@@ -39,7 +39,9 @@ export function ModelPicker({
       disabled={disabled}
       change={change}
     >
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 truncate" title={label}>
+        {label}
+      </span>
       <ChevronDown />
     </Picker>
   )
@@ -79,6 +81,7 @@ export function EffortPicker({
   const names = useEffortNames()
   if (!capabilities?.efforts.length) return null
   const selected = value ?? capabilities.defaultEffort
+  const effortLabel = selected ? (names[selected] ?? selected) : t('Default effort')
   return (
     <Picker
       label={t('Reasoning effort')}
@@ -90,7 +93,9 @@ export function EffortPicker({
       ]}
       change={(effort) => change(effort === 'default' ? undefined : effort)}
     >
-      <span className="truncate">{selected ? (names[selected] ?? selected) : t('Default effort')}</span>
+      <span className="min-w-0 truncate" title={effortLabel}>
+        {effortLabel}
+      </span>
       <ChevronDown />
     </Picker>
   )
@@ -420,7 +425,7 @@ export function useWorkerPicker(
       side="top"
       trigger={
         <>
-          <span className="truncate">
+          <span className="min-w-0 truncate" title={`${title} · ${model}`}>
             {title} · {model}
           </span>
           {effort && <span className="shrink-0 text-xs">{effort}</span>}

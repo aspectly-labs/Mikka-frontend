@@ -11745,3 +11745,80 @@ test('reading a long thread resumes after Back and reload until returning to the
   await expect.poll(top).toBeGreaterThan(500)
   expect(errors).toEqual([])
 })
+
+test.describe('BotChat placeholder, kbd shortcut pills, and ModelPicker tooltip polish', () => {
+  test.use({ locale: 'en-US' })
+
+  test('aligns non-empty BotChat placeholder with Factory header while keeping @mention, ModelPicker title, and polished kbd pills', async ({
+    page,
+  }) => {
+    await mockWorkspace(page)
+    await page.route('**/mikka/api/rpc', (route) => {
+      const body = route.request().postDataJSON()
+      if (body?.action === 'coordinator.syncCoordinatorChat') {
+        return route.fulfill({
+          json: {
+            version: 1,
+            ok: true,
+            result: {
+              chat: {
+                botId: bot.id,
+                items: [
+                  {
+                    position: 0,
+                    from: 'coordinator',
+                    text: 'Ready to help.',
+                    tools: [],
+                    createdAt: '2026-12-30T10:00:00Z',
+                  },
+                ],
+                expectedQuestionId: null,
+                working: false,
+                enabled: true,
+                error: null,
+                sources: {},
+                artifacts: {},
+              },
+            },
+          },
+        })
+      }
+      return route.fallback()
+    })
+
+    await page.goto('/?view=home')
+    await expect(page.locator('[data-slot="bot-header"]')).toContainText(workspace.name)
+
+    const composer = page.locator('[data-slot="composer"]')
+    const input = composer.getByRole('textbox')
+    await expect(input).toHaveAttribute('placeholder', `Message ${workspace.name}`)
+
+    // ModelPicker trigger span carries full-label tooltip and flex truncation
+    const modelLabel = composer
+      .getByRole('combobox', { name: 'Choose model' })
+      .locator('span', { hasText: deepSeekModel.name })
+    await expect(modelLabel).toHaveAttribute('title', deepSeekModel.name)
+    await expect(modelLabel).toHaveClass(/min-w-0/)
+    await expect(modelLabel).toHaveClass(/truncate/)
+
+    // Shortcut hint <kbd> pills have balanced horizontal padding and hairline shadow
+    const hintKbd = composer.locator('[data-slot="composer-shortcut-hint"] kbd[data-slot="kbd"]').first()
+    await expect(hintKbd).toBeVisible()
+    const kbdStyle = await hintKbd.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return {
+        paddingLeft: parseFloat(style.paddingLeft),
+        paddingRight: parseFloat(style.paddingRight),
+        boxShadow: style.boxShadow,
+      }
+    })
+    expect(kbdStyle.paddingLeft).toBeGreaterThanOrEqual(6)
+    expect(kbdStyle.paddingRight).toBeGreaterThanOrEqual(6)
+    expect(kbdStyle.boxShadow).not.toBe('none')
+
+    // @mention still targets bot.name ('Coordinator')
+    await input.fill('@Co')
+    await page.getByRole('option', { name: /Coordinator/ }).click({ timeout: 4000 })
+    await expect(input).toHaveValue('@Coordinator ')
+  })
+})

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { McpConnectionStatus, McpServer, McpToolView, WorkspaceMcpServerFull } from '@mikka/client'
 import { Button, Input, Switch } from '@mikka/ui'
-import { Plus, Trash2, Wrench } from 'lucide-react'
+import { Trash2, Wrench } from 'lucide-react'
 import { ConfirmActionModal, Notice } from '../controls'
 import {
   Block,
@@ -201,7 +201,6 @@ function PersonalMcpGroup({
   toggleMcp,
   removePending,
   onRequestRemove,
-  onAddMcp,
   onInspect,
 }: {
   t: SettingsT
@@ -209,23 +208,13 @@ function PersonalMcpGroup({
   toggleMcp: MutationLike<{ id: string; enabled: boolean; revision: number }>
   removePending: boolean
   onRequestRemove: (target: { id: string; name: string }) => void
-  onAddMcp: () => void
   onInspect: (srv: McpServer) => void
 }) {
   return (
     <Block title={t('Personal only')}>
       <p className="text-xs text-muted-foreground">{t('Personal MCP serves only threads you start')}</p>
       {!servers.length ? (
-        <EmptyStateCard
-          icon={<Wrench />}
-          title={t('No MCP servers')}
-          action={
-            <Button variant="outline" onClick={onAddMcp}>
-              <Plus />
-              {t('Add MCP')}
-            </Button>
-          }
-        />
+        <EmptyStateCard icon={<Wrench />} title={t('No MCP servers')} />
       ) : (
         <div className="flex flex-col gap-2">
           {servers.map((srv) => (
@@ -284,11 +273,12 @@ export function renderMcpServers(
   personalPending: boolean,
   personalServers: McpServer[],
   workspaceServers: WorkspaceMcpServerFull[],
+  hasFilter: boolean,
+  onClearFilter: () => void,
   toggleMcp: MutationLike<{ id: string; enabled: boolean; revision: number }>,
   toggleWsMcp: MutationLike<{ id: string; enabled: boolean; revision: number }>,
   removePending: boolean,
   onRequestRemove: (target: { id: string; name: string }) => void,
-  onAddMcp: () => void,
   onInspectPersonal: (srv: McpServer) => void,
   onInspectWorkspace: (srv: WorkspaceMcpServerFull) => void,
 ) {
@@ -302,10 +292,11 @@ export function renderMcpServers(
         icon={<Wrench />}
         title={t('No MCP servers')}
         action={
-          <Button variant="outline" onClick={onAddMcp}>
-            <Plus />
-            {t('Add MCP')}
-          </Button>
+          hasFilter ? (
+            <Button variant="outline" onClick={onClearFilter}>
+              {t('Clear search')}
+            </Button>
+          ) : undefined
         }
       />
     )
@@ -332,7 +323,6 @@ export function renderMcpServers(
         toggleMcp={toggleMcp}
         removePending={removePending}
         onRequestRemove={onRequestRemove}
-        onAddMcp={onAddMcp}
         onInspect={onInspectPersonal}
       />
     </div>
