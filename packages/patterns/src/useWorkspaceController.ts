@@ -24,7 +24,7 @@ import {
   projectWorkspaceTabs,
   resolveDefaultView,
   readStorage,
-  resolveViewTitle,
+  resolveTabLabels,
   useSidebarPreference,
   useWorkspaceShortcuts,
   validView,
@@ -314,8 +314,7 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
     setWorkspaceIntentKey(crypto.randomUUID())
     setModal('workspace')
   }
-  const title = (view: string) =>
-    resolveViewTitle(view, drafts, data.homeFactory, data.factories, scope, client)
+  const tabLabels = resolveTabLabels(tabs, drafts, data.homeFactory, data.factories, scope, client)
   const runMenu = (command: Parameters<typeof dispatchDesktopMenuCommand>[0]) =>
     dispatchDesktopMenuCommand(command, menuContext)
   const invoke = (fn?: () => void) => (fn ? (fn(), true) : false)
@@ -375,7 +374,7 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
     toggleDiffView,
     runMenu,
     openCreateWorkspace,
-    title,
+    tabLabels,
   }
 }
 

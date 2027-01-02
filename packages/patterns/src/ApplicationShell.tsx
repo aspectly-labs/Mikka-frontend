@@ -327,6 +327,7 @@ function Workspace({
   const nav = <NavigationSidebar scope={scope} account={account} ctrl={ctrl} />
   const runningNow = (
     <WorkspaceRunningNowPill
+      factories={ctrl.factories}
       botId={ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryId}
       ready={!ctrl.factoryResolving}
       scope={scope}

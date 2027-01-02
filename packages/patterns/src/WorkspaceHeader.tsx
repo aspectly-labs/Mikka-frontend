@@ -123,18 +123,18 @@ export function WorkspaceHeader({
   ctrl: WorkspaceController
   trailing?: ReactNode
 }) {
-  const { tabs, active, recent, replace } = ctrl
+  const { active, recent, replace } = ctrl
   return (
     <>
       <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center gap-1.5 px-2">
         {(ctrl.narrow || !ctrl.sidebar) && <SidebarToggle ctrl={ctrl} />}
         <WorkspaceTabBar
           active={active}
-          tabs={tabs}
           replace={replace}
           recent={recent}
           select={(view) => void ctrl.selectTab(view)}
-          title={ctrl.title}
+          labels={ctrl.tabLabels}
+          factories={ctrl.factories}
         />
         {trailing}
       </header>
@@ -186,7 +186,7 @@ function WorkspacePaletteModal({
       workspace={ctrl.workspace}
       scope={scope}
       bots={ctrl.factories}
-      tabs={ctrl.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
+      tabs={ctrl.tabLabels}
       shortcuts={ctrl.shortcuts}
       dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
       diffView={preferences.diffView}
