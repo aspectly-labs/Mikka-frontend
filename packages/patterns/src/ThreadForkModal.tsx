@@ -1,13 +1,101 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { loadWorkspaceGit } from '@mikka/client'
+import { loadThreadBranch, loadWorkspaceGit } from '@mikka/client'
 import { Button, Modal, Textarea } from '@mikka/ui'
 import { Notice } from './controls'
 import { isImeConfirming } from './shortcutGuards'
-import type { ForkTurnTarget } from './threadTurnTargets'
+import type { BranchTurnTarget, ForkTurnTarget } from './threadTurnTargets'
 
 export type ForkedThreadTarget = { threadId: string } | { runId: string }
+
+function ThreadPromptModal({
+  title,
+  slot,
+  excerptSlot,
+  excerpt,
+  inputLabel,
+  placeholder,
+  submitLabel,
+  pendingLabel,
+  pending,
+  error,
+  onClose,
+  onEdit,
+  onSubmit,
+}: {
+  title: string
+  slot: string
+  excerptSlot: string
+  excerpt: string
+  inputLabel: string
+  placeholder: string
+  submitLabel: string
+  pendingLabel: string
+  pending: boolean
+  error: unknown
+  onClose: () => void
+  onEdit: () => void
+  onSubmit: (value: string) => void
+}) {
+  const { t } = useTranslation(['common', 'shell'])
+  const [prompt, setPrompt] = useState('')
+  const trimmed = prompt.trim()
+  const submit = () => {
+    if (!trimmed || pending) return
+    onSubmit(trimmed)
+  }
+
+  return (
+    <Modal
+      title={title}
+      closeLabel={t('Close', { ns: 'shell' })}
+      dismissible={!pending}
+      close={() => {
+        if (!pending) onClose()
+      }}
+    >
+      <div data-slot={slot} className="flex flex-col gap-3 text-xs">
+        <blockquote
+          data-slot={excerptSlot}
+          className="truncate rounded-md border bg-sidebar px-2.5 py-1.5 text-muted-foreground"
+          title={excerpt}
+        >
+          {excerpt}
+        </blockquote>
+        <Textarea
+          aria-label={inputLabel}
+          placeholder={placeholder}
+          rows={3}
+          maxLength={4000}
+          autoFocus
+          disabled={pending}
+          value={prompt}
+          onChange={(event) => {
+            setPrompt(event.target.value)
+            onEdit()
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault()
+              if (isImeConfirming(event)) return
+              submit()
+            }
+          }}
+        />
+        <Notice error={error} retry={trimmed ? submit : undefined} />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="outline" disabled={pending} onClick={onClose}>
+            {t('Cancel', { ns: 'common' })}
+          </Button>
+          <Button variant="primary" disabled={pending || !trimmed} onClick={submit}>
+            {pending ? pendingLabel : submitLabel}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
 
 export function ForkThreadModal({
   scope,
@@ -20,9 +108,8 @@ export function ForkThreadModal({
   onClose: () => void
   onForked: (next: ForkedThreadTarget) => void
 }) {
-  const { t } = useTranslation(['threads', 'common', 'shell'])
+  const { t } = useTranslation('threads')
   const client = useQueryClient()
-  const [prompt, setPrompt] = useState('')
   const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
 
   const fork = useMutation({
@@ -40,60 +127,72 @@ export function ForkThreadModal({
     },
   })
 
-  const trimmed = prompt.trim()
-  const submit = () => {
-    if (!trimmed || fork.isPending) return
-    fork.mutate(trimmed)
-  }
+  return (
+    <ThreadPromptModal
+      title={t('Quote in new thread')}
+      slot="fork-thread-modal"
+      excerptSlot="fork-thread-excerpt"
+      excerpt={target.excerpt}
+      inputLabel={t('Question')}
+      placeholder={t('Ask about this message…')}
+      submitLabel={t('Send')}
+      pendingLabel={t('Sending…')}
+      pending={fork.isPending}
+      error={fork.error}
+      onClose={onClose}
+      onEdit={() => {
+        setIntentKey(crypto.randomUUID())
+        if (!fork.isIdle) fork.reset()
+      }}
+      onSubmit={(question) => fork.mutate(question)}
+    />
+  )
+}
+
+export function BranchThreadModal({
+  scope,
+  target,
+  onClose,
+  onBranched,
+}: {
+  scope: string
+  target: BranchTurnTarget
+  onClose: () => void
+  onBranched: (next: { threadId: string }) => void
+}) {
+  const { t } = useTranslation('threads')
+  const client = useQueryClient()
+  const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
+
+  const branch = useMutation({
+    networkMode: 'always',
+    mutationFn: async (message: string) =>
+      (await loadThreadBranch()).branchThread(target.threadId, { anchor: target.anchor, message }, intentKey),
+    onSuccess: (result) => {
+      void client.invalidateQueries({ queryKey: [scope, 'directory'] })
+      onClose()
+      onBranched({ threadId: result.threadId })
+    },
+  })
 
   return (
-    <Modal
-      title={t('Quote in new thread')}
-      closeLabel={t('Close', { ns: 'shell' })}
-      dismissible={!fork.isPending}
-      close={() => {
-        if (!fork.isPending) onClose()
+    <ThreadPromptModal
+      title={t('Branch from here')}
+      slot="branch-thread-modal"
+      excerptSlot="branch-thread-excerpt"
+      excerpt={target.excerpt}
+      inputLabel={t('Message')}
+      placeholder={t('Continue from here…')}
+      submitLabel={t('Branch')}
+      pendingLabel={t('Branching…')}
+      pending={branch.isPending}
+      error={branch.error}
+      onClose={onClose}
+      onEdit={() => {
+        setIntentKey(crypto.randomUUID())
+        if (!branch.isIdle) branch.reset()
       }}
-    >
-      <div data-slot="fork-thread-modal" className="flex flex-col gap-3 text-xs">
-        <blockquote
-          data-slot="fork-thread-excerpt"
-          className="truncate rounded-md border bg-sidebar px-2.5 py-1.5 text-muted-foreground"
-          title={target.excerpt}
-        >
-          {target.excerpt}
-        </blockquote>
-        <Textarea
-          aria-label={t('Question')}
-          placeholder={t('Ask about this message…')}
-          rows={3}
-          maxLength={4000}
-          autoFocus
-          disabled={fork.isPending}
-          value={prompt}
-          onChange={(event) => {
-            setPrompt(event.target.value)
-            setIntentKey(crypto.randomUUID())
-            if (!fork.isIdle) fork.reset()
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault()
-              if (isImeConfirming(event)) return
-              submit()
-            }
-          }}
-        />
-        <Notice error={fork.error} retry={trimmed ? submit : undefined} />
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="outline" disabled={fork.isPending} onClick={onClose}>
-            {t('Cancel', { ns: 'common' })}
-          </Button>
-          <Button variant="primary" disabled={fork.isPending || !trimmed} onClick={submit}>
-            {fork.isPending ? t('Sending…') : t('Send')}
-          </Button>
-        </div>
-      </div>
-    </Modal>
+      onSubmit={(message) => branch.mutate(message)}
+    />
   )
 }

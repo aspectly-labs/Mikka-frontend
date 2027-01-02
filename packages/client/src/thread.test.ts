@@ -112,6 +112,150 @@ it('only exposes a quote source for stored owner messages, even when row IDs coi
   ])
 })
 
+it('projects branchAnchor for foreman turns, owner worker messages, and uncopied worker runs while omitting system/copied/initial rows', () => {
+  const foremanTurnId = crypto.randomUUID()
+  const foremanWorkId = crypto.randomUUID()
+  const childThreadId = crypto.randomUUID()
+  const workerRunId = crypto.randomUUID()
+  const copiedRunId = crypto.randomUUID()
+  const ownerMessageId = crypto.randomUUID()
+  const otherMessageId = crypto.randomUUID()
+  const systemMessageId = crypto.randomUUID()
+  const deliveryRunId = crypto.randomUUID()
+
+  const parsed = detail.parse({
+    ...view,
+    foreman: {
+      target: 'foreman',
+      turnId: foremanWorkId,
+      model: null,
+      turns: [
+        {
+          id: foremanTurnId,
+          message: 'Compare options',
+          response: 'Option A vs B',
+          outcome: 'answer',
+          at: '2026-12-01T08:00:01Z',
+          finishedAt: '2026-12-01T08:00:02Z',
+        },
+        {
+          id: foremanWorkId,
+          message: 'Ship Option A',
+          response: null,
+          childThreadId,
+          outcome: 'execution',
+          at: '2026-12-01T08:00:03Z',
+          finishedAt: '2026-12-01T08:00:04Z',
+        },
+      ],
+    },
+    messages: [
+      {
+        id: ownerMessageId,
+        sourceRunId: workerRunId,
+        mine: true,
+        text: 'Try approach two',
+        author: 'Alex',
+        at: { $mikka: 'date', value: '2026-12-01T08:00:05Z' },
+      },
+      {
+        id: 'not-a-uuid',
+        sourceRunId: workerRunId,
+        mine: true,
+        text: 'Synthetic local message',
+        author: 'Alex',
+        at: { $mikka: 'date', value: '2026-12-01T08:00:06Z' },
+      },
+      {
+        id: '11111111-1111-0000-0000-111111111111',
+        sourceRunId: workerRunId,
+        mine: true,
+        text: 'Non-RFC-9562 message',
+        author: 'Alex',
+        at: { $mikka: 'date', value: '2026-12-01T08:00:06.500Z' },
+      },
+      {
+        id: otherMessageId,
+        sourceRunId: workerRunId,
+        mine: false,
+        text: 'Teammate note',
+        author: 'Sam',
+        at: { $mikka: 'date', value: '2026-12-01T08:00:07Z' },
+      },
+      {
+        id: systemMessageId,
+        sourceRunId: workerRunId,
+        mine: true,
+        systemEvent: { kind: 'info' },
+        text: 'System notice',
+        author: 'Alex',
+        at: { $mikka: 'date', value: '2026-12-01T08:00:08Z' },
+      },
+    ],
+    chunks: [
+      {
+        at: { $mikka: 'date', value: '2026-12-01T08:00:09Z' },
+        copied: true,
+        chunk: { type: 'text', id: copiedRunId + ':0', text: 'Copied history' },
+      },
+      {
+        at: { $mikka: 'date', value: '2026-12-01T08:00:10Z' },
+        chunk: { type: 'text', id: workerRunId + ':0', text: 'Worker reply' },
+      },
+      {
+        at: { $mikka: 'date', value: '2026-12-01T08:00:11Z' },
+        delivery: {
+          turnRunId: deliveryRunId,
+          state: 'ready',
+          fileCount: 1,
+          files: ['src/app.ts'],
+          additions: 2,
+          deletions: 1,
+        },
+        chunk: { type: 'text', text: 'Delivered diff summary' },
+      },
+    ],
+  })
+
+  expect(threadMessages(parsed).map((row) => [row.text, row.branchAnchor])).toEqual([
+    ['question', undefined],
+    ['Compare options', { kind: 'foreman_turn', attemptId: foremanTurnId }],
+    ['Option A vs B', { kind: 'foreman_turn', attemptId: foremanTurnId }],
+    ['Ship Option A', { kind: 'foreman_turn', attemptId: foremanWorkId }],
+    ['', undefined],
+    ['Try approach two', { kind: 'worker_message', messageId: ownerMessageId }],
+    ['Synthetic local message', undefined],
+    ['Non-RFC-9562 message', undefined],
+    ['Sam · Teammate note', undefined],
+    ['System notice', undefined],
+    ['Copied history', undefined],
+    ['Worker reply', { kind: 'worker_run', runId: workerRunId }],
+    ['Delivered diff summary', { kind: 'worker_run', runId: deliveryRunId }],
+  ])
+
+  const deliveryOnly = detail.parse({
+    ...view,
+    chunks: [
+      {
+        at: { $mikka: 'date', value: '2026-12-01T08:00:11Z' },
+        delivery: {
+          turnRunId: deliveryRunId,
+          state: 'ready',
+          fileCount: 1,
+          files: ['src/app.ts'],
+          additions: 2,
+          deletions: 1,
+        },
+        chunk: { type: 'text', text: 'Delivered without chunk id' },
+      },
+    ],
+  })
+  expect(threadMessages(deliveryOnly).at(-1)?.branchAnchor).toEqual({
+    kind: 'worker_run',
+    runId: deliveryRunId,
+  })
+})
+
 it('takes the latest quota and live owner from each history response without retaining revoked keys', () => {
   const key = { keyId: crypto.randomUUID(), provider: 'openai', name: null, last4: '4321', model: 'gpt-5' }
   const paused = { runId: id, subscription: 'codex', plan: null, resetsAt: position.at, keys: [key] }
@@ -356,17 +500,27 @@ it('renders report-only answers and deliveries at their own position in paged hi
   })
   const render = (chunks: unknown[]) => threadMessages(detail.parse({ ...view, chunks })).slice(1)
   expect(() => render([{ ...receipt('Saved'), delivery: { ...delivery, turnRunId: '' } }])).toThrow()
+  const anchor = { kind: 'worker_run', runId: id }
   expect(render([receipt('Answer')])).toEqual([
     {
       id: id + ':result',
       from: 'coordinator',
       text: 'Answer',
       tools: [],
+      branchAnchor: anchor,
       parts: [{ type: 'text', text: 'Answer', state: 'done' }],
     },
   ])
   expect(render([receipt(' '), { ...receipt(''), delivery }])).toEqual([
-    { id: id + ':result', from: 'coordinator', text: '', tools: [], parts: [], delivery },
+    {
+      id: id + ':result',
+      from: 'coordinator',
+      text: '',
+      tools: [],
+      branchAnchor: anchor,
+      parts: [],
+      delivery,
+    },
   ])
   expect(render([{ ...receipt('Saved'), delivery }])).toEqual([
     {
@@ -374,6 +528,7 @@ it('renders report-only answers and deliveries at their own position in paged hi
       from: 'coordinator',
       text: 'Saved',
       tools: [],
+      branchAnchor: anchor,
       parts: [{ type: 'text', text: 'Saved', state: 'done' }],
       delivery,
     },

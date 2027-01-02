@@ -74,7 +74,7 @@ const CODE_SPLITTING_GROUPS = [
   },
   {
     name: 'thread-actions',
-    test: /packages\/patterns\/src\/(?:FactoryHandoffCards|FactoryReviewControl|factoryDecision|factoryReviewRequest|NativeQuestions|QuotaRecovery|TurnChanges|ThreadForkModal|ThreadTurnModals|Inbox\w*|useInbox\w+)\.tsx?$/,
+    test: /packages\/(?:client\/src\/thread-branch\.ts|patterns\/src\/(?:FactoryHandoffCards|FactoryReviewControl|factoryDecision|factoryReviewRequest|NativeQuestions|QuotaRecovery|TurnChanges|ThreadForkModal|ThreadTurnModals|Inbox\w*|useInbox\w+)\.tsx?)$/,
     includeDependenciesRecursively: false,
   },
   {

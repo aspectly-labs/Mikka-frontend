@@ -1680,3 +1680,182 @@ test('Bot home retains a Markdown draft through a failed Bot refresh and drops i
   await edit()
   await expect(content).toHaveValue(artifacts.get(DOC_ID)!.texts.get(2)!)
 })
+
+test('Branch from here creates a branched thread from Foreman and Worker replies with retry-stable and edit-rotated Idempotency-Key', async ({
+  page,
+}) => {
+  await mockWorkAreaWorkspace(page)
+  const FOREMAN_TURN_ID = '00000000-0000-4000-8000-000000000081'
+  const BRANCH_1_ID = '00000000-0000-4000-8000-000000000082'
+  const BRANCH_2_ID = '00000000-0000-4000-8000-000000000083'
+  const branchCalls: { url: string; key: string; body: unknown }[] = []
+
+  await page.route('**/mikka/api/threads/*/branch', async (route) => {
+    const req = route.request()
+    const key = req.headers()['idempotency-key'] ?? ''
+    const body = req.postDataJSON()
+    branchCalls.push({ url: new URL(req.url()).pathname, key, body })
+    if (branchCalls.length <= 2) {
+      return route.fulfill({
+        status: 500,
+        headers: { 'x-request-id': 'req-branch-500' },
+        json: { error: { code: 'unavailable', message: 'Temporary failure' } },
+      })
+    }
+    const nextThreadId = branchCalls.length === 3 ? BRANCH_1_ID : BRANCH_2_ID
+    return route.fulfill({
+      status: 201,
+      headers: { 'x-request-id': 'req-branch-ok' },
+      json: {
+        threadId: nextThreadId,
+        duplicate: false,
+        sourceThreadId: THREAD_ID,
+        inheritedEntries: 3,
+        truncated: false,
+      },
+    })
+  })
+
+  await page.route('**/rpc', async (route) => {
+    const payload = route.request().postDataJSON() as { action?: string; args?: unknown[] }
+    if (payload.action !== 'agents.getIssueThread') return route.fallback()
+    const requestedId = String(payload.args?.[0] ?? THREAD_ID)
+    if (requestedId === BRANCH_1_ID || requestedId === BRANCH_2_ID) {
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result: {
+            thread: {
+              id: requestedId,
+              threadId: requestedId,
+              issueId: null,
+              factoryTaskId: null,
+              latestRunId: null,
+              status: 'succeeded',
+              stopping: false,
+              ownedByCurrentUser: true,
+              replyAvailable: true,
+              detail: { name: 'Branched thread', agentName: 'Mikka', botId: BOT.id },
+              prompt: requestedId === BRANCH_1_ID ? 'Explore streaming v2' : 'Try Redis instead',
+            },
+            chunks: [],
+            chunksAppend: false,
+            chunkCursor: null,
+            messages: [],
+            historyPage: { count: 0, latest: null, before: null, append: false, chain: requestedId },
+          },
+        },
+      })
+    }
+    return route.fulfill({
+      json: {
+        version: 1,
+        ok: true,
+        result: {
+          thread: {
+            id: RUN_ID,
+            threadId: THREAD_ID,
+            issueId: TASK_ID,
+            factoryTaskId: FACTORY_TASK_ID,
+            latestRunId: RUN_ID,
+            status: 'succeeded',
+            stopping: false,
+            ownedByCurrentUser: true,
+            replyAvailable: true,
+            detail: { name: 'Branch source thread', agentName: 'Codex', botId: BOT.id },
+            prompt: 'Evaluate queue design',
+          },
+          foreman: {
+            target: 'foreman',
+            turnId: FOREMAN_TURN_ID,
+            model: null,
+            turns: [
+              {
+                id: FOREMAN_TURN_ID,
+                message: 'Compare SQLite vs Postgres queue',
+                response: 'Foreman recommendation: use Postgres skip locked.',
+                outcome: 'answer',
+                at: '2026-12-28T16:30:01.000Z',
+                finishedAt: '2026-12-28T16:30:02.000Z',
+              },
+            ],
+          },
+          chunks: [
+            {
+              at: { $mikka: 'date', value: '2026-12-28T16:30:05.000Z' },
+              chunk: {
+                type: 'text',
+                id: RUN_ID + ':0',
+                text: 'Worker implementation summary: added Postgres queue.',
+              },
+            },
+          ],
+          chunksAppend: false,
+          chunkCursor: null,
+          messages: [],
+          historyPage: { count: 1, latest: null, before: null, append: false, chain: THREAD_ID },
+        },
+      },
+    })
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+
+  // 1. Branch from Foreman assistant reply: verify retry preserves Idempotency-Key and edit rotates it
+  const foremanTurn = page
+    .locator('article[data-slot="message-turn"]')
+    .filter({ hasText: 'Foreman recommendation: use Postgres skip locked.' })
+  await foremanTurn.getByRole('button', { name: '从此处分支' }).click()
+  const dialog = page.getByRole('dialog', { name: '从此处分支' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('[data-slot="branch-thread-excerpt"]')).toContainText('Foreman recommendation')
+  const input = dialog.getByPlaceholder('从这里继续…')
+  await input.fill('Explore streaming branch')
+  await dialog.getByRole('button', { name: '创建分支' }).click()
+
+  const alert = dialog.getByRole('alert')
+  await expect(alert).toContainText('req-branch-500')
+  await alert.getByRole('button', { name: '重试' }).click()
+  await expect.poll(() => branchCalls.length).toBe(2)
+  expect(branchCalls[0].key).toBeTruthy()
+  expect(branchCalls[1].key).toBe(branchCalls[0].key)
+  expect(branchCalls[1].body).toEqual({
+    anchor: { kind: 'foreman_turn', attemptId: FOREMAN_TURN_ID },
+    message: 'Explore streaming branch',
+  })
+
+  await input.fill('Explore streaming v2')
+  await input.press('ControlOrMeta+Enter')
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`view=thread%3A${BRANCH_1_ID}`))
+  expect(branchCalls).toHaveLength(3)
+  expect(branchCalls[2].url).toBe(`/mikka/api/threads/${THREAD_ID}/branch`)
+  expect(branchCalls[2].key).not.toBe(branchCalls[1].key)
+  expect(branchCalls[2].body).toEqual({
+    anchor: { kind: 'foreman_turn', attemptId: FOREMAN_TURN_ID },
+    message: 'Explore streaming v2',
+  })
+
+  // 2. Branch from Worker assistant reply: verify worker_run anchor and navigation
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const workerTurn = page
+    .locator('article[data-slot="message-turn"]')
+    .filter({ hasText: 'Worker implementation summary: added Postgres queue.' })
+  await workerTurn.getByRole('button', { name: '从此处分支' }).click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('[data-slot="branch-thread-excerpt"]')).toContainText(
+    'Worker implementation summary',
+  )
+  await dialog.getByPlaceholder('从这里继续…').fill('Try Redis instead')
+  await dialog.getByRole('button', { name: '创建分支' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`view=thread%3A${BRANCH_2_ID}`))
+  expect(branchCalls).toHaveLength(4)
+  expect(branchCalls[3].url).toBe(`/mikka/api/threads/${THREAD_ID}/branch`)
+  expect(branchCalls[3].body).toEqual({
+    anchor: { kind: 'worker_run', runId: RUN_ID },
+    message: 'Try Redis instead',
+  })
+})

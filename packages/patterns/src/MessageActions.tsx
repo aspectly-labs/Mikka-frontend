@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Copy, History, Link2, Quote, RotateCcw } from 'lucide-react'
+import { Check, Copy, GitBranch, History, Link2, Quote, RotateCcw } from 'lucide-react'
 import { Button } from '@mikka/ui'
 import { useCopyFeedback } from './useCopyFeedback'
 
@@ -11,8 +11,28 @@ export type MessageActionsProps = {
   linkUrl?: string
   onFork?: () => void
   forkDisabled?: boolean
+  onBranch?: () => void
+  branchDisabled?: boolean
   onRestoreCheckpoint?: () => void
   restoreDisabled?: boolean
+}
+
+function ActionIconButton({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <Button variant="icon" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+      {children}
+    </Button>
+  )
 }
 
 export function MessageActions({
@@ -22,6 +42,8 @@ export function MessageActions({
   linkUrl,
   onFork,
   forkDisabled,
+  onBranch,
+  branchDisabled,
   onRestoreCheckpoint,
   restoreDisabled,
 }: MessageActionsProps) {
@@ -30,19 +52,13 @@ export function MessageActions({
   const linkCopy = useCopyFeedback('link')
   const [lastKind, setLastKind] = useState<'text' | 'link'>('text')
 
-  if (!text && !onRetry && !linkUrl && !onFork && !onRestoreCheckpoint) return null
+  if (!text && !onRetry && !linkUrl && !onFork && !onBranch && !onRestoreCheckpoint) return null
 
   const active = lastKind === 'link' && linkCopy.state ? linkCopy : textCopy
   const copied = active.state === 'copied'
   const failed = active.state === 'failed'
   const textCopied = textCopy.state === 'copied'
   const linkCopied = linkCopy.state === 'copied'
-
-  const copyLabel = t('Copy reply')
-  const retryLabel = t('Retry', { ns: 'common' })
-  const copyLinkLabel = t('Copy link', { ns: 'shell' })
-  const forkLabel = t('Quote in new thread')
-  const restoreLabel = t('Restore checkpoint')
 
   return (
     <div
@@ -52,10 +68,8 @@ export function MessageActions({
       className="message-actions flex items-center gap-0.5"
     >
       {text && (
-        <Button
-          variant="icon"
-          aria-label={copyLabel}
-          title={copyLabel}
+        <ActionIconButton
+          label={t('Copy reply')}
           onClick={() => {
             setLastKind('text')
             void textCopy.copy(text)
@@ -68,46 +82,35 @@ export function MessageActions({
           ) : (
             <Copy aria-hidden="true" />
           )}
-        </Button>
+        </ActionIconButton>
       )}
       {onRetry && (
-        <Button
-          variant="icon"
-          aria-label={retryLabel}
-          title={retryLabel}
-          disabled={retryDisabled}
-          onClick={onRetry}
-        >
+        <ActionIconButton label={t('Retry', { ns: 'common' })} disabled={retryDisabled} onClick={onRetry}>
           <RotateCcw aria-hidden="true" />
-        </Button>
+        </ActionIconButton>
+      )}
+      {onBranch && (
+        <ActionIconButton label={t('Branch from here')} disabled={branchDisabled} onClick={onBranch}>
+          <GitBranch aria-hidden="true" />
+        </ActionIconButton>
       )}
       {onFork && (
-        <Button
-          variant="icon"
-          aria-label={forkLabel}
-          title={forkLabel}
-          disabled={forkDisabled}
-          onClick={onFork}
-        >
+        <ActionIconButton label={t('Quote in new thread')} disabled={forkDisabled} onClick={onFork}>
           <Quote aria-hidden="true" />
-        </Button>
+        </ActionIconButton>
       )}
       {onRestoreCheckpoint && (
-        <Button
-          variant="icon"
-          aria-label={restoreLabel}
-          title={restoreLabel}
+        <ActionIconButton
+          label={t('Restore checkpoint')}
           disabled={restoreDisabled}
           onClick={onRestoreCheckpoint}
         >
           <History aria-hidden="true" />
-        </Button>
+        </ActionIconButton>
       )}
       {linkUrl && (
-        <Button
-          variant="icon"
-          aria-label={copyLinkLabel}
-          title={copyLinkLabel}
+        <ActionIconButton
+          label={t('Copy link', { ns: 'shell' })}
           onClick={() => {
             setLastKind('link')
             void linkCopy.copy(linkUrl)
@@ -120,7 +123,7 @@ export function MessageActions({
           ) : (
             <Link2 aria-hidden="true" />
           )}
-        </Button>
+        </ActionIconButton>
       )}
       <span
         role="status"

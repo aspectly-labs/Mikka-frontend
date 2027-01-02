@@ -11,13 +11,24 @@ import { Button, Modal } from '@mikka/ui'
 import { AlertTriangle, History } from 'lucide-react'
 import { Notice } from './controls'
 import { FileStatusBadge } from './DiffFileContent'
-import { ForkThreadModal, type ForkedThreadTarget } from './ThreadForkModal'
+import { BranchThreadModal, ForkThreadModal, type ForkedThreadTarget } from './ThreadForkModal'
 import type {
+  BranchTurnTarget,
   CheckpointRestoreTarget,
   RestoredCheckpointReceipt,
   useThreadTurnActions,
 } from './threadTurnTargets'
 import { WorkspaceGitUndoBanner } from './WorkspaceGitUndoBanner'
+
+function branchTargetKey({ threadId, anchor }: BranchTurnTarget) {
+  const id =
+    anchor.kind === 'foreman_turn'
+      ? anchor.attemptId
+      : anchor.kind === 'worker_message'
+        ? anchor.messageId
+        : anchor.runId
+  return `${threadId}:${anchor.kind}:${id}`
+}
 
 function needsFreshRestorePreview(error: unknown) {
   return (
@@ -269,6 +280,15 @@ export default function ThreadTurnOverlays({
           target={actions.forkTarget}
           onClose={() => actions.setForkTarget(null)}
           onForked={onForked}
+        />
+      )}
+      {actions.branchTarget && (
+        <BranchThreadModal
+          key={branchTargetKey(actions.branchTarget)}
+          scope={scope}
+          target={actions.branchTarget}
+          onClose={() => actions.setBranchTarget(null)}
+          onBranched={onForked}
         />
       )}
       {actions.restoreTarget && (

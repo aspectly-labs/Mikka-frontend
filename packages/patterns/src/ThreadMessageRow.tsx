@@ -129,6 +129,7 @@ export function ThreadMessage({
   thread,
   diffView,
   onFork,
+  onBranch,
   onRestoreCheckpoint,
 }: {
   item: WorkThreadState['rows'][number]
@@ -136,6 +137,7 @@ export function ThreadMessage({
   thread: Detail['thread']
   diffView: DiffView
   onFork?: () => void
+  onBranch?: () => void
   onRestoreCheckpoint?: () => void
 }) {
   const brand = harnessBrand(thread.detail.harness)
@@ -145,6 +147,7 @@ export function ThreadMessage({
       name={item.foreman ? 'Mikka' : (name ?? (brand === 'neutral' ? 'Mikka' : agentLabel(brand)))}
       item={item}
       onFork={onFork}
+      onBranch={onBranch}
       onRestoreCheckpoint={onRestoreCheckpoint}
       attachment={
         <>

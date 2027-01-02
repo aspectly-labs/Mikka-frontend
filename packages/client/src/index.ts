@@ -99,6 +99,8 @@ export type {
   WorkspaceWorkingDiffResult,
 } from './workspace-git'
 export const loadWorkspaceGit = () => import('./workspace-git')
+export type { BranchThreadInput, BranchThreadResult } from './thread-branch'
+export const loadThreadBranch = () => import('./thread-branch')
 export type { ReviewTarget, ReviewReference, ReviewFile, ReviewLine } from './task-review'
 export const loadTaskReview = () => import('./task-review')
 export type * from './genui'
@@ -191,7 +193,7 @@ export {
 } from './thread'
 export type { ThreadPlanItem } from './thread-plan'
 export { nativeAnswer, type NativeQuestion, type NativeAnswer } from './native-question'
-export { projectRunParts, threadMessages } from './thread-messages'
+export { projectRunParts, threadMessages, type ThreadBranchAnchor } from './thread-messages'
 export type * from './contracts'
 export { EMPTY_STREAM, send, follow, pendingTurn, type StreamSnapshot, type Submission } from './stream'
 export { ApiError, billingRefusalKey, isUpgradeRequired } from './error'
