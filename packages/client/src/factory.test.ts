@@ -2,7 +2,7 @@ import { i18n } from '@mikka/i18n'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, describeError, isSafeGitHubFileUrl, isUpgradeRequired } from './index'
 import { plainTextToTaskDocument } from './plan'
-import { factoryActivityArtifact } from './factory-machine'
+import { factoryActivityArtifact, threadFilesData } from './factory-machine'
 import { detail } from './thread'
 import { threadMessages } from './thread-messages'
 
@@ -987,6 +987,16 @@ describe('Warp Factory questions', () => {
 })
 
 describe('Thread Files & Thread Machine', () => {
+  it('keeps repository identity for identical report paths', () => {
+    const files = ['org/first', 'org/second'].map((name) => ({
+      repositoryKey: 'v2/github.com/' + name,
+      path: 'README.md',
+      status: 'modified',
+      committed: false,
+    }))
+    expect(threadFilesData.parse({ source: 'report', files }).files).toEqual(files)
+  })
+
   it('parses ThreadFilesData, returns null on 404, and surfaces 503 with X-Request-Id', async () => {
     const timeoutSpy = vi.spyOn(AbortSignal, 'timeout')
     vi.stubGlobal(

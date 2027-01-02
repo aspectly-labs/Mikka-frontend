@@ -6,6 +6,8 @@ import { api, type ThreadGitStatus } from '@mikka/client'
 import { FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
 import { ArtifactSummaryRows } from './ArtifactSummaryRows'
 import { Icon, Notice } from './controls'
+import { FileStatusBadge } from './DiffViewer'
+import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import { ChangedFilesView } from './WorkAreaFileTree'
 import type { ArtifactListRow, WorkAreaFileEntry } from './workAreaModel'
 
@@ -309,7 +311,8 @@ export function InspectorFilesTab({
   owned,
   latestRunId,
   active,
-  data,
+  working,
+  data: response,
   error,
   isPending,
   isFetching,
@@ -321,6 +324,7 @@ export function InspectorFilesTab({
   owned: boolean
   latestRunId: string
   active: boolean
+  working: boolean
   data: Awaited<ReturnType<typeof api.threadFiles>> | undefined
   error: unknown
   isPending: boolean
@@ -330,9 +334,13 @@ export function InspectorFilesTab({
   onSelectArtifact: (artifact: ArtifactListRow) => void
 }) {
   const { t } = useTranslation('inspector')
+  const data = working && response?.source === 'report' && !response.files.length ? null : response
+  const scoped = data?.files.some((file) => file.repositoryKey !== undefined)
   return (
     <div className="flex flex-col gap-4">
-      {owned && latestRunId && <ThreadGitSummaryStrip scope={scope} runId={latestRunId} enabled={active} />}
+      {owned && latestRunId && data && !scoped && (
+        <ThreadGitSummaryStrip scope={scope} runId={latestRunId} enabled={active} />
+      )}
       <section data-slot="inspector-files" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
@@ -369,7 +377,7 @@ export function InspectorFilesTab({
             )}
             {!error && data === null && (
               <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-                {t('Failed to load files')}
+                {t('File list unavailable')}
               </p>
             )}
             {!error && data && data.files.length === 0 && (
@@ -377,9 +385,31 @@ export function InspectorFilesTab({
                 {t('No changed files in this thread')}
               </p>
             )}
-            {!error && data && data.files.length > 0 && (
-              <ChangedFilesView files={data.files} onSelectFile={onSelectFile} />
-            )}
+            {!error &&
+              data &&
+              data.files.length > 0 &&
+              (scoped ? (
+                <ul
+                  data-slot="thread-files-list"
+                  className="flex flex-col divide-y rounded-lg border bg-card"
+                >
+                  {data.files.map(({ repositoryKey, path, status }) => (
+                    <li key={repositoryKey + ':' + path} className="flex items-center gap-2 p-2 text-xs">
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5 break-all">
+                        {repositoryKey && (
+                          <span className="text-muted-foreground">
+                            {formatRepositoryLabel(repositoryKey)}
+                          </span>
+                        )}
+                        <code>{path}</code>
+                      </div>
+                      <FileStatusBadge status={status} />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <ChangedFilesView files={data.files} onSelectFile={onSelectFile} />
+              ))}
           </>
         )}
       </section>

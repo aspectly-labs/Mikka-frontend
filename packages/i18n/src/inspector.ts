@@ -66,7 +66,7 @@ export const inspector = {
   'Refresh files': '刷新文件列表',
   'File list is owner-only': '非本人线程，暂不支持查看文件列表',
   'Loading files…': '正在读取文件列表…',
-  'Failed to load files': '暂时无法读取当前线程的文件列表',
+  'File list unavailable': '暂时无法读取文件列表',
   'No changed files in this thread': '当前线程暂无变更文件',
   Open: '开放中',
   Draft: '草稿',

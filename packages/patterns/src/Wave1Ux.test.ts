@@ -125,7 +125,7 @@ import { SpecificationPreview } from './FactoryHandoffCards'
 import NativeQuestions from './NativeQuestions'
 import { WorkerStepPane } from './WorkerStepPane'
 import { useInspectorState } from './ConversationPanes'
-import { ThreadGitSummaryStrip } from './InspectorFilesTab'
+import { InspectorFilesTab, ThreadGitSummaryStrip } from './InspectorFilesTab'
 import {
   clearLocalShortcuts,
   findShortcutConflict,
@@ -215,6 +215,58 @@ beforeEach(async () => {
 afterAll(async () => {
   resetHooks()
   await i18n.changeLanguage('en')
+})
+
+describe('Thread file reports', () => {
+  function filesTab(data: Parameters<typeof InspectorFilesTab>[0]['data'], working = false) {
+    return renderRoot(() =>
+      InspectorFilesTab({
+        scope: 'scope',
+        owned: true,
+        latestRunId: 'r1',
+        active: true,
+        working,
+        data,
+        error: null,
+        isPending: false,
+        isFetching: false,
+        refetch: vi.fn(),
+        onSelectFile: vi.fn(),
+        onSelectArtifact: vi.fn(),
+      }),
+    )
+  }
+
+  it('keeps same-path files distinct without offering primary-only file actions', () => {
+    const files = ['org/first', 'org/second'].map((name) => ({
+      repositoryKey: 'v2/github.com/' + name,
+      path: 'docs/README.md',
+      status: 'modified' as const,
+    }))
+    const tree = filesTab({ source: 'report', files })
+    const rows = findAll(tree, (el) => el.type === 'li')
+    expect(rows.map(collectText)).toEqual([
+      expect.stringContaining('org/first'),
+      expect.stringContaining('org/second'),
+    ])
+    for (const row of rows) {
+      expect(collectText(row)).toContain('docs/README.md')
+      expect(findAll(row, (el) => !!el.props?.onClick)).toHaveLength(0)
+    }
+  })
+
+  it('keeps unqualified report files selectable in the primary checkout', () => {
+    const tree = filesTab({ source: 'report', files: [{ path: 'README.md', status: 'modified' }] })
+    const buttons = findAll(tree, (el) => el.type === 'mock-button' && el.props?.title === 'README.md')
+    expect(buttons[0]?.props?.onClick).toBeTypeOf('function')
+  })
+
+  it('distinguishes unavailable and unfinished reports from completed empty reports', () => {
+    expect(collectText(filesTab(null))).toContain('File list unavailable')
+    const empty = { source: 'report' as const, files: [] }
+    expect(collectText(filesTab(empty, true))).toContain('File list unavailable')
+    expect(collectText(filesTab(empty))).toContain('No changed files in this thread')
+  })
 })
 
 describe('Slice 1A: ThreadPlanChecklist', () => {

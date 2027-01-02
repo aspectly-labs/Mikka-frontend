@@ -192,6 +192,7 @@ export const threadFileStatus = en(['modified', 'added', 'deleted', 'untracked',
 export type ThreadFileStatus = Infer<typeof threadFileStatus>
 
 export const threadTouchedFile = o({
+  repositoryKey: opt(str),
   path: str,
   status: threadFileStatus,
   committed: opt(bool),
