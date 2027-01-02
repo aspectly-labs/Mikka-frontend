@@ -2,19 +2,11 @@ import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { OpenView } from './viewNavigation'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  api,
-  ApiError,
-  describeError,
-  isUpgradeRequired,
-  requireDesktopUpdate,
-  type Bot,
-  type Cursor,
-  type Environment,
-  type ThreadRow,
-} from '@mikka/client'
+import type { UseQueryResult } from '@tanstack/react-query'
+import { api, type Bot, type Cursor, type Environment, type ThreadRow } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
-import { ChevronDown, Laptop, Moon, Sun, RefreshCw, Check, Copy, CircleAlert } from 'lucide-react'
+import { ChevronDown, Laptop, Moon, Sun } from 'lucide-react'
+import { Notice, reloadOrUpdate } from './Notice'
 import type { ThemeMode } from './usePersonalPreferences'
 
 export {
@@ -122,73 +114,7 @@ export function Icon({ children, label, action, pressed, disabled }: IconProps) 
   )
 }
 
-export function reloadOrUpdate() {
-  const update = requireDesktopUpdate()
-  if (!update) return window.location.reload()
-  // boundary-fallback: desktop update IPC may resolve without opening the native gate or reject
-  void update.then(
-    () => {
-      if (!document.hidden) window.location.reload()
-    },
-    () => window.location.reload(),
-  )
-}
-
-export function Notice({
-  error,
-  retry,
-  sendFailure,
-}: {
-  error: unknown
-  retry?: () => void
-  sendFailure?: boolean
-}) {
-  const { t } = useTranslation()
-  const [copied, setCopied] = useState(false)
-  const [copyFailed, setCopyFailed] = useState(false)
-  if (!error) return null
-  const upgrade = isUpgradeRequired(error)
-  const requestId = error instanceof ApiError ? error.requestId : ''
-  return (
-    <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
-      {sendFailure && <CircleAlert aria-hidden="true" />}
-      <span>{describeError(error)}</span>
-      {upgrade ? (
-        <Button variant="primary" onClick={reloadOrUpdate}>
-          <RefreshCw />
-          {t('Refresh page')}
-        </Button>
-      ) : (
-        retry && (
-          <Button onClick={retry}>
-            <RefreshCw />
-            {t('Retry')}
-          </Button>
-        )
-      )}
-      {requestId && (
-        <Button
-          variant="outline"
-          aria-label={copied ? t('Request ID copied') : t('Copy request ID')}
-          onClick={() => {
-            setCopyFailed(false)
-            navigator.clipboard.writeText(requestId).then(
-              () => {
-                setCopied(true)
-                setTimeout(() => setCopied(false), 1500)
-              },
-              () => setCopyFailed(true),
-            )
-          }}
-        >
-          {copied ? <Check /> : <Copy />}
-          <span className="text-xs">{copied ? t('Copied') : 'ID: ' + requestId}</span>
-        </Button>
-      )}
-      {copyFailed && <span className="text-xs">{t('Copy failed')}</span>}
-    </div>
-  )
-}
+export { Notice, reloadOrUpdate }
 
 export { linkId, linkedResource, openView, useViewLink, type OpenView } from './viewNavigation'
 
@@ -243,73 +169,99 @@ export function CreateResource({
 }: {
   kind: 'bot' | 'environment'
   workspace: string
-  environments: Environment[]
+  environments: UseQueryResult<{ environments: Environment[] }>
   close: () => void
   created: (bot?: Bot) => void
   done: (bot?: Bot) => void
 }) {
   const { t } = useTranslation('shell')
-  const isBot = kind === 'bot'
-  const title = isBot ? t('New factory') : t('New workspace environment')
-  const [environment, setEnvironment] = useState(environments[0]?.id)
+  const [factoryDraft, setFactoryDraft] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [environment, setEnvironment] = useState<string>()
   const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
+  const isBot = kind === 'bot' && factoryDraft === null
+  const title = isBot ? t('New factory') : t('New workspace environment')
+  const options = environments.isSuccess ? environments.data.environments : []
+  const selected = options.find((e) => e.id === environment)
   const create = useMutation({
-    mutationFn: async (name: string): Promise<Bot | undefined> =>
-      isBot
-        ? api.createBot(workspace, name, environment, intentKey)
-        : api.createEnvironment(workspace, name, intentKey).then(() => undefined),
+    mutationFn: async (environmentId: string | null): Promise<Bot | undefined> => {
+      if (environmentId !== null) return api.createBot(workspace, name.trim(), environmentId, intentKey)
+      await api.createEnvironment(workspace, name.trim(), intentKey)
+    },
     onSuccess: created,
   })
+  function resetIntent() {
+    setIntentKey(crypto.randomUUID())
+    create.reset()
+  }
+  function switchForm() {
+    setFactoryDraft(isBot ? name : null)
+    setName(factoryDraft ?? '')
+    resetIntent()
+  }
+  const disabled = create.isPending || (isBot && (!selected || environments.isFetching))
   return (
     <Modal closeLabel={t('Close')} title={title} close={close}>
       <form
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault()
-          const name = String(new FormData(event.currentTarget).get('name')).trim()
-          if (name && !create.isPending) create.mutate(name, { onSuccess: done })
+          if (disabled || !name.trim()) return
+          if (!isBot) create.mutate(null, { onSuccess: factoryDraft === null ? done : switchForm })
+          else if (selected) create.mutate(selected.id, { onSuccess: done })
         }}
       >
         <label className="grid gap-2">
           {t('Name')}
           <Input
+            key={title}
             name="name"
             required
             pattern=".*\S.*"
+            value={name}
             maxLength={isBot ? 60 : 120}
             disabled={create.isPending}
-            onChange={() => {
-              setIntentKey(crypto.randomUUID())
-              create.reset()
+            onChange={(event) => {
+              setName(event.currentTarget.value)
+              resetIntent()
             }}
           />
         </label>
         {isBot && (
           <div className="flex items-center justify-between">
             <span>{t('Environment')}</span>
-            {environments.length ? (
+            {environments.isError ? (
+              <Notice error={environments.error} retry={environments.refetch} />
+            ) : options.length ? (
               <Picker
                 label={t('Choose environment')}
                 disabled={create.isPending}
-                value={environment ?? ''}
-                items={environments.map((e) => ({ id: e.id, label: e.name }))}
+                value={selected?.id ?? ''}
+                items={options.map((e) => ({ id: e.id, label: e.name }))}
                 change={(next) => {
                   setEnvironment(next)
-                  setIntentKey(crypto.randomUUID())
+                  resetIntent()
                 }}
               >
-                {environments.find((e) => e.id === environment)?.name}
+                <span className="truncate">{selected?.name ?? t('Choose environment')}</span>
                 <ChevronDown />
               </Picker>
+            ) : environments.isFetching || environments.isPending ? (
+              <span>{t('Loading…', { ns: 'common' })}</span>
             ) : (
-              <span className="text-muted-foreground">
-                {t('Create the default environment automatically')}
-              </span>
+              <Button variant="outline" disabled={create.isPending} onClick={switchForm}>
+                {t('Create environment')}
+              </Button>
             )}
           </div>
         )}
         <Notice error={create.error} />
-        <Button type="submit" disabled={create.isPending} variant="primary">
+        {factoryDraft !== null && (
+          <Button disabled={create.isPending} onClick={switchForm}>
+            {t('Cancel', { ns: 'common' })}
+          </Button>
+        )}
+        <Button type="submit" disabled={disabled} variant="primary">
           {t('Create')}
         </Button>
       </form>

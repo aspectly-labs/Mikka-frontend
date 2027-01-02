@@ -72,6 +72,7 @@ function WorkComposerDock({
       <AgentSteeringBar
         items={queue.items}
         onSteerNow={queue.onSteerNow}
+        onMove={queue.onMove}
         onEdit={queue.onEdit}
         onCancel={queue.onCancel}
         onClearAll={queue.onClearAll}

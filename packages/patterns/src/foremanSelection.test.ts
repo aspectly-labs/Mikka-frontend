@@ -212,6 +212,22 @@ it('matches only a rotated subscription binding with the identical account and m
   expect(active([{ ...other, id: choice.id }, same]).available).toBe(false)
 })
 
+it('offers recovery when the only listed subscription is still checking its allowance', () => {
+  const subscription = {
+    ...original,
+    id: crypto.randomUUID(),
+    route: { source: 'subscription' as const, label: 'Office' },
+  }
+  const current = { ...subscription, available: false, availability: 'checking' as const }
+  const menu = (options: Models['groups'][number]['options']) =>
+    foremanSelection({ current, groups: [{ options }] })
+  const only = menu([subscription])
+  expect(only.available).toBe(false)
+  expect(only.options.some(only.canPick)).toBe(false)
+  const other = menu([subscription, alternate])
+  expect(other.options.filter(other.canPick)).toEqual([alternate])
+})
+
 it.each(['quota', 'points'])(
   'retains the exhausted route without choosing an active alternative for %s',
   (reason) => {

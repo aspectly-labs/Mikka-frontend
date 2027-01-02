@@ -29,7 +29,7 @@ export const shell = {
   'Account menu': '账号菜单',
   'New workspace environment': '新建工作区环境',
   'Choose environment': '选择环境',
-  'Create the default environment automatically': '自动创建默认环境',
+  'Create environment': '创建环境',
   Create: '创建',
   Name: '名称',
   Environment: '环境',

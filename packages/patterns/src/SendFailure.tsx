@@ -32,6 +32,7 @@ export function SendFailure({ online, retry }: { online: boolean; retry: () => v
 export function UnconfirmedMessage({ text }: { text: string }) {
   const { t } = useTranslation('threads')
   const { copy, state, statusText } = useCopyFeedback()
+  const copyText = text.replace(/^(?:\[mikka-file:[^\]]+\]\s*)+/, '').trim() || text
   return (
     <>
       <span
@@ -42,15 +43,21 @@ export function UnconfirmedMessage({ text }: { text: string }) {
       >
         <CircleAlert aria-hidden="true" />
       </span>
-      <span role="status" className={state === 'failed' ? 'text-destructive' : 'sr-only'}>
-        {statusText}
-      </span>
+      {state === 'failed' ? (
+        <span role="status" className="text-destructive">
+          {statusText}
+        </span>
+      ) : (
+        <span role="status" className="sr-only">
+          {statusText}
+        </span>
+      )}
       <Button
         type="button"
         variant="icon"
         aria-label={t('Copy message')}
         title={t('Copy message')}
-        onClick={() => void copy(text)}
+        onClick={() => void copy(copyText)}
       >
         {state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       </Button>

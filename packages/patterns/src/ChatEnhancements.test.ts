@@ -83,6 +83,7 @@ vi.mock('react', async (importOriginal) => {
 vi.mock('@mikka/ui', () => ({
   Button: (props: Record<string, unknown>) => ({ type: 'mock-button', props }),
   Disclosure: (props: Record<string, unknown>) => ({ type: 'mock-disclosure', props }),
+  DropdownMenu: (props: Record<string, unknown>) => ({ type: 'mock-dropdown', props }),
   Input: (props: Record<string, unknown>) => ({ type: 'mock-input', props }),
   Kbd: (props: Record<string, unknown>) => ({ type: 'mock-kbd', props }),
   KbdGroup: (props: Record<string, unknown>) => ({ type: 'mock-kbd-group', props }),
@@ -945,24 +946,47 @@ describe('AgentSteeringBar', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     mockClipboard(writeText)
     const items = [
-      { id: 'a', text: 'Queued', status: 'queued' },
-      { id: 'b', text: 'Compact', status: 'queued', canSendNow: false },
+      { id: 'a', text: 'Queued', status: 'queued', moveDownToken: 'b' },
+      { id: 'b', text: 'Compact', status: 'queued', canSendNow: false, moveUpToken: 'a' },
       { id: 'c', text: 'On its way', status: 'delivering', canSendNow: true },
-      { id: 'd', text: 'Stopped', status: 'failed', canSendNow: true },
+      {
+        id: 'd',
+        text: '[mikka-file:11111111-1111-4111-8111-111111111111:notes.txt]\n\nStopped',
+        status: 'failed',
+        canSendNow: true,
+        moveUpToken: 'c',
+        moveDownToken: 'e',
+      },
+      { id: 'e', text: '[mikka-file:11111111-1111-4111-8111-111111111111:only.txt]', status: 'failed' },
     ] as const
-    const props = { items, onCancel: vi.fn(), onSteerNow: vi.fn(), onClearAll: vi.fn() }
+    const props = {
+      items,
+      onMove: vi.fn(),
+      onEdit: vi.fn(),
+      onCancel: vi.fn(),
+      onSteerNow: vi.fn(),
+      onClearAll: vi.fn(),
+    }
     const tree = renderRoot(() => AgentSteeringBar(props))
     expect(collectText(tree)).toContain('Sending…')
     const warning = findAll(tree, (el) => el.props?.['aria-label'] === 'Delivery not confirmed')
-    expect(warning).toHaveLength(1)
+    expect(warning).toHaveLength(2)
     expect(warning[0].props?.title).toBe('Delivery not confirmed')
     expect(writeText).not.toHaveBeenCalled()
-    callHandler(findAll(tree, (el) => el.props?.['aria-label'] === 'Copy message')[0], 'onClick')
+    const copyBtns = findAll(tree, (el) => el.props?.['aria-label'] === 'Copy message')
+    expect(copyBtns).toHaveLength(2)
+    callHandler(copyBtns[0], 'onClick')
     expect(writeText).toHaveBeenCalledWith('Stopped')
+    callHandler(copyBtns[1], 'onClick')
+    expect(writeText).toHaveBeenLastCalledWith('[mikka-file:11111111-1111-4111-8111-111111111111:only.txt]')
+    expect(props.onMove).not.toHaveBeenCalled()
+    expect(props.onEdit).not.toHaveBeenCalled()
     expect(props.onSteerNow).not.toHaveBeenCalled()
     expect(props.onCancel).not.toHaveBeenCalled()
     expect(collectText(tree)).not.toContain('Steer now')
     expect(collectText(tree)).not.toContain('Clear all')
+    expect(findAll(tree, (el) => el.type === 'mock-dropdown')).toHaveLength(2)
+    expect(findAll(tree, (el) => el.props?.['aria-label'] === 'Edit queued message')).toHaveLength(2)
     const cancel = findAll(tree, (el) => el.props?.['aria-label'] === 'Cancel queued message')
     expect(cancel).toHaveLength(2)
     callHandler(cancel[1], 'onClick')
