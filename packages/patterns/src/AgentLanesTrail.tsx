@@ -64,6 +64,13 @@ function SummaryRing({ summary }: { summary: AgentLanesSummary }) {
   return <ProgressRing mode="dashed" tone="muted" />
 }
 
+function laneTone(status: AgentLaneStatus) {
+  if (status === 'working' || status === 'completed') return 'working'
+  if (status === 'needs_you') return 'attention'
+  if (status === 'blocked') return 'blocked'
+  return undefined
+}
+
 function LaneStatusIcon({
   role,
   status,
@@ -98,7 +105,12 @@ function LaneStatusIcon({
       <ProgressRing mode="dashed" tone="muted" />
     )
   return (
-    <span data-slot="agent-lane-status" data-status={status} className="agent-lane-status">
+    <span
+      data-slot="agent-lane-status"
+      data-status={status}
+      data-tone={laneTone(status)}
+      className="tone-text inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+    >
       {glyph}
       <span className="sr-only">{label}</span>
     </span>
@@ -131,16 +143,30 @@ function WorkerLaneRow({
       : worker.endedAt || worker.status === 'working'
         ? formatElapsedDuration(worker.startedAt, worker.endedAt, now, language)
         : null
+  const mutedName = worker.status === 'completed' || worker.status === 'queued'
 
   const content = (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span className="flex min-w-0 flex-wrap items-center gap-2">
         {worker.status !== 'working' && <WorkerMark role={worker.role} />}
         <LaneStatusIcon role={worker.role} status={worker.status} label={statusLabel} fraction={fraction} />
-        <span data-slot="agent-lane-name" className="min-w-0 truncate text-xs font-medium text-foreground">
-          {worker.name}
-        </span>
-        <span data-slot="agent-role-badge" data-role={worker.role} className="agent-role-badge">
+        {mutedName ? (
+          <span
+            data-slot="agent-lane-name"
+            className="min-w-0 truncate text-xs font-medium text-muted-foreground"
+          >
+            {worker.name}
+          </span>
+        ) : (
+          <span data-slot="agent-lane-name" className="min-w-0 truncate text-xs font-medium text-foreground">
+            {worker.name}
+          </span>
+        )}
+        <span
+          data-slot="agent-role-badge"
+          data-role={worker.role}
+          className="inline-flex shrink-0 items-center rounded-sm bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground"
+        >
           {roleLabel}
         </span>
         {upstreamNames.length > 0 && (
@@ -251,7 +277,12 @@ function AgentLanesSummaryTrigger({
       {allCompleted && <span className="text-status-success">{t('All completed')}</span>}
       <span aria-hidden="true" className="ml-auto inline-flex items-center gap-1">
         {workers.slice(0, 6).map((worker) => (
-          <span key={worker.id} data-status={worker.status} className="agent-lane-dot" />
+          <span
+            key={worker.id}
+            data-status={worker.status}
+            data-tone={laneTone(worker.status)}
+            className="agent-lane-dot tone-dot size-1.5 rounded-full bg-muted-foreground"
+          />
         ))}
       </span>
     </span>
@@ -294,56 +325,68 @@ export function AgentLanesTrail({
           className="flex flex-col gap-1.5 border-t border-border/70 px-1.5 pb-1.5 pt-1.5"
         >
           <div className="agent-lanes-tray flex flex-col gap-1.5 rounded-lg bg-muted/40 p-1">
-            {waves.map((wave, waveIndex) => (
-              <div
-                key={wave.wave}
-                data-slot="agent-lane-wave"
-                data-wave={wave.wave}
-                className="flex flex-col gap-1"
-              >
-                {waveIndex > 0 && wave.workers.some((w) => w.dependsOn?.length) && (
-                  <div
-                    aria-hidden="true"
-                    data-slot="agent-lane-wave-handoff"
-                    className="agent-lane-wave-handoff flex items-center gap-1.5 pl-3 text-muted-foreground"
-                  >
-                    <ArrowDown aria-hidden="true" />
-                  </div>
-                )}
-                {wave.parallel && (
-                  <div className="flex items-center gap-1.5 px-2 pt-0.5">
-                    <span
-                      data-slot="agent-lane-parallel-badge"
-                      className="rounded-sm border border-border/70 bg-card px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
-                    >
-                      {t('Parallel')}
-                    </span>
-                  </div>
-                )}
-                <ol
-                  data-slot="agent-lane-list"
-                  data-parallel={wave.parallel ? 'true' : undefined}
-                  className="agent-lane-list flex flex-col"
+            {waves.map((wave, waveIndex) => {
+              const items = wave.workers.map((worker) => {
+                const upstreamNames = (worker.dependsOn ?? [])
+                  .map((depId) => namesById.get(depId))
+                  .filter((name): name is string => Boolean(name))
+                return (
+                  <WorkerLaneRow
+                    key={worker.id}
+                    worker={worker}
+                    upstreamNames={upstreamNames}
+                    selected={selectedWorkerId === worker.id}
+                    onSelectWorker={onSelectWorker}
+                    now={now}
+                    language={activeI18n.language}
+                  />
+                )
+              })
+              return (
+                <div
+                  key={wave.wave}
+                  data-slot="agent-lane-wave"
+                  data-wave={wave.wave}
+                  className="flex flex-col gap-1"
                 >
-                  {wave.workers.map((worker) => {
-                    const upstreamNames = (worker.dependsOn ?? [])
-                      .map((depId) => namesById.get(depId))
-                      .filter((name): name is string => Boolean(name))
-                    return (
-                      <WorkerLaneRow
-                        key={worker.id}
-                        worker={worker}
-                        upstreamNames={upstreamNames}
-                        selected={selectedWorkerId === worker.id}
-                        onSelectWorker={onSelectWorker}
-                        now={now}
-                        language={activeI18n.language}
-                      />
-                    )
-                  })}
-                </ol>
-              </div>
-            ))}
+                  {waveIndex > 0 && wave.workers.some((w) => w.dependsOn?.length) && (
+                    <div
+                      aria-hidden="true"
+                      data-slot="agent-lane-wave-handoff"
+                      className="agent-lane-wave-handoff flex items-center gap-1.5 pl-3 text-muted-foreground"
+                    >
+                      <ArrowDown aria-hidden="true" />
+                    </div>
+                  )}
+                  {wave.parallel && (
+                    <div className="flex items-center gap-1.5 px-2 pt-0.5">
+                      <span
+                        data-slot="agent-lane-parallel-badge"
+                        className="rounded-sm border border-border/70 bg-card px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
+                      >
+                        {t('Parallel')}
+                      </span>
+                    </div>
+                  )}
+                  {wave.parallel ? (
+                    <ol
+                      data-slot="agent-lane-list"
+                      data-parallel="true"
+                      className="agent-lane-list grid grid-cols-1 gap-1.5 sm:grid-cols-2"
+                    >
+                      {items}
+                    </ol>
+                  ) : (
+                    <ol
+                      data-slot="agent-lane-list"
+                      className="agent-lane-list flex flex-col divide-y divide-border/60"
+                    >
+                      {items}
+                    </ol>
+                  )}
+                </div>
+              )
+            })}
           </div>
         </div>
       </Disclosure>

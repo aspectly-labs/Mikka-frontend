@@ -1,9 +1,10 @@
 import { settingsBilling } from './settings-billing'
-import { settingsPlugins } from './settings-plugins'
 
 export const settings = {
   ...settingsBilling,
-  ...settingsPlugins,
+  // Shared labels referenced outside the lazy SettingsPlugins chunk
+  Copy: '复制',
+  Save: '保存',
   // Models & subscriptions
   'Connected subscriptions': '已连接模型订阅',
   'Refresh status': '刷新状态',
@@ -92,34 +93,8 @@ export const settings = {
     '卸载后整个工作区将停止接收 Slack 频道消息与提醒',
   'Confirm uninstall': '确认卸载',
 
-  // Access tokens
-  '30 days': '30 天',
-  '90 days': '90 天',
-  '365 days': '365 天',
-  'Never expires': '永不过期',
-  'Personal access token created': '个人访问令牌已创建',
-  'Copy now. You won’t see this token again.': '请立即复制并妥善保存，关闭后将无法再次查看。',
-  Token: '令牌',
+  // Shared label used across Settings tabs
   Done: '完成',
-  'New personal access token': '新建个人访问令牌',
-  'Revoke personal access token': '撤销个人访问令牌',
-  Expiration: '有效期',
-  'Expires {{date}}': '{{date}} 过期',
-  'Leaked non-expiring tokens stay active until revoked.':
-    '永不过期的令牌一旦泄露，其他人可持续使用，直到你手动撤销。',
-  'Select needed scopes only': '仅选择所需权限（read 读取，write 写入）',
-  'Revoke "{{name}}" (mkp_…{{hint}})? Apps lose access immediately.':
-    '撤销「{{name}}」(mkp_…{{hint}}) 后，使用此令牌的应用将立即失去访问权限。',
-  New: '新建',
-  Revoke: '撤销',
-  'Loading tokens…': '正在加载令牌…',
-  'Personal access tokens': '个人访问令牌',
-  'Tokens access workspace API as you.': '令牌以你的身份访问当前工作区的 API。',
-  'Last used {{date}}': '上次使用 {{date}}',
-  'Never used': '从未使用',
-  Expired: '已过期',
-  'Legacy token, legacy API only': '旧版令牌，仅限旧版 API',
-  'No tokens yet.': '还没有令牌。',
 
   // Billing & usage
   '{{count, number}}s': '{{count, number}} 秒',
@@ -222,32 +197,12 @@ export const settings = {
   'Deleting clears Bot chats. Threads and tasks stay.':
     '删除后将清除此 Bot 的聊天记录，已派发的线程与任务会继续保留',
   'Confirm delete': '确认删除',
-
-  // Skills & MCP
-  'Search skills and MCP': '搜索技能与 MCP',
-  'Search skills or MCP…': '搜索已安装技能或 MCP 服务器…',
-  'Add MCP': '添加 MCP',
-  'This removes the server and its saved credentials.': '此操作将删除服务器及其已保存的凭据',
-  'Installed skills · {{count, number}}': '已安装技能 · {{count, number}}',
-  'No matching skills': '暂无匹配技能',
   Disabled: '已停用',
   Remove: '移除',
-  'Skills catalog': '技能目录',
-  'Search skills catalog': '搜索技能目录',
-  'Type 2+ chars to search…': '输入 2 个以上字符检索目录…',
-  'No matching skills in catalog': '未找到匹配的目录技能',
-  '{{count, number}} installs': '{{count, number}} 次安装',
   Installed: '已安装',
-  Install: '安装',
-  'No MCP servers': '暂无 MCP 服务器',
-  '{{count, number}} tools': '{{count, number}} 个工具',
-  'Local command': '本地命令',
   Delete: '删除',
   'Bot instructions': 'Bot 专属指令',
   'Save instructions': '保存指令',
-  'Add personal MCP server': '添加个人 MCP 服务器',
-  'Server URL': '服务地址',
-  Transport: '传输协议',
   Add: '添加',
 
   // Workspace, members & organizations

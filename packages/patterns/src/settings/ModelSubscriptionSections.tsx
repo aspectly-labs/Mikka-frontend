@@ -77,7 +77,10 @@ export function renderProviderCards(
               className="flex min-h-14 flex-wrap items-center justify-between gap-3 px-4 py-2.5"
             >
               <div className="flex min-w-0 items-center gap-3">
-                <span aria-hidden="true" className="models-provider-tile">
+                <span
+                  aria-hidden="true"
+                  className="models-provider-tile flex size-7 shrink-0 items-center justify-center rounded-lg border bg-card text-foreground shadow-xs"
+                >
                   <AgentBrandMark brand={provider} size="md" />
                 </span>
                 <div className="flex min-w-0 flex-col gap-0.5">
@@ -230,7 +233,10 @@ export function renderConnectionsList(
             className="flex min-h-14 flex-wrap items-center justify-between gap-3 px-4 py-2.5"
           >
             <div className="flex min-w-0 items-center gap-3">
-              <span aria-hidden="true" className="models-provider-tile">
+              <span
+                aria-hidden="true"
+                className="models-provider-tile flex size-7 shrink-0 items-center justify-center rounded-lg border bg-card text-foreground shadow-xs"
+              >
                 <AgentBrandMark brand={c.provider} size="md" />
               </span>
               <div className="flex min-w-0 flex-wrap items-center gap-2">

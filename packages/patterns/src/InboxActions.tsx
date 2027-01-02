@@ -109,14 +109,14 @@ export function InboxActionBar(p: {
   return (
     <div data-slot="inbox-actions" className="flex flex-col gap-2">
       <form
-        className="inbox-foot"
+        className="mt-4 flex flex-wrap items-center gap-2 md:flex-nowrap"
         onSubmit={(event) => {
           event.preventDefault()
           reply.submit()
         }}
       >
         {p.expectedLatestRunId && (
-          <div className="inbox-reply-box">
+          <div className="inbox-reply-box min-w-0 basis-full flex-1 md:basis-auto">
             <Input
               aria-keyshortcuts="R /"
               onKeyDown={preventRepeatedEnter}
@@ -129,7 +129,7 @@ export function InboxActionBar(p: {
             />
           </div>
         )}
-        <div className="inbox-foot-actions">
+        <div className="inbox-foot-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           {recovery && <RecoveryAction action={recovery} />}
           <InboxSecondaryControls
             item={p.item}

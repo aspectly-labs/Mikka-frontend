@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { loadI18nNamespace } from '@mikka/i18n'
 import { useQuery } from '@tanstack/react-query'
 import { api, type ComposioAccount, type McpServer, type WorkspaceMcpServerFull } from '@mikka/client'
 import { Button, Popover } from '@mikka/ui'
@@ -67,6 +68,9 @@ export function ComposerConnectorsPill({
 }) {
   const { t } = useTranslation('settings')
   const [open, setOpen] = useState(false)
+  useEffect(() => {
+    void loadI18nNamespace('settings-plugins')
+  }, [])
 
   const personalMcp = useQuery({
     queryKey: [scope, 'mcp', 'personal'],

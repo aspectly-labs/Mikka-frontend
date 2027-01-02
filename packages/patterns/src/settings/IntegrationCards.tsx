@@ -34,12 +34,12 @@ export function IntegrationCard(props: {
   const line2Title = typeof line2 === 'string' ? line2 : undefined
   return (
     <article data-slot="integration-card" className="flex flex-col gap-1.5">
-      <div className="integration-row">
+      <div className="flex min-h-14 items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted/50">
         <span
           aria-hidden="true"
           data-slot="icon-tile"
           data-tone={props.tileTone}
-          className="integration-logo"
+          className="integration-logo flex size-8 shrink-0 items-center justify-center rounded-lg border bg-card text-foreground shadow-xs"
         >
           <AgentBrandMark brand={props.brand} size="md" />
         </span>
@@ -57,7 +57,7 @@ export function IntegrationCard(props: {
                   {props.pendingLabel}
                 </span>
               )}
-              <span aria-hidden="true" className="settings-skeleton-bar h-3 w-36" />
+              <span aria-hidden="true" className="settings-skeleton-bar block h-3 w-36 rounded-md bg-muted" />
             </div>
           ) : (
             <p className="truncate text-xs text-muted-foreground" title={line2Title}>
@@ -160,7 +160,10 @@ function renderConnectedActions(t: SettingsT, menuLabel: string, menuDisabled: b
           </DropdownMenu>
         </span>
       )}
-      <span className="integration-connected" title={connectedLabel}>
+      <span
+        className="integration-connected inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground"
+        title={connectedLabel}
+      >
         <Check aria-hidden="true" />
         <span className="sr-only">{connectedLabel}</span>
       </span>
@@ -255,7 +258,7 @@ export function renderGitHubCard(
         href={api.githubConnectUrl(workspaceId)}
         aria-label={t('Connect GitHub')}
         title={t('Connect GitHub')}
-        className="integration-toggle-link"
+        className="integration-toggle-link inline-flex size-7 shrink-0 items-center justify-center rounded-lg border bg-card text-muted-foreground shadow-xs hover:text-foreground"
       >
         <Plus />
       </a>

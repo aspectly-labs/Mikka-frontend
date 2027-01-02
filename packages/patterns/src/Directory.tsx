@@ -104,9 +104,12 @@ function DirectoryFilterBar({
         </Button>
       )}
       {activeFactory && (
-        <span data-slot="directory-factory-pill" className="directory-factory-pill">
-          <span>{t('Threads')}</span>
-          <span>
+        <span
+          data-slot="directory-factory-pill"
+          className="directory-factory-pill inline-flex max-w-full shrink-0 items-stretch overflow-hidden rounded-full bg-background text-xs font-medium text-primary-foreground"
+        >
+          <span className="inline-flex shrink-0 items-center bg-primary px-2.5 py-1">{t('Threads')}</span>
+          <span className="inline-flex min-w-0 items-center gap-1 bg-primary/80 px-2.5 py-1">
             <span data-slot="directory-factory-scope" className="truncate">
               {activeFactory.name}
             </span>

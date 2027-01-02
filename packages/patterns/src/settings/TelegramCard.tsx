@@ -43,7 +43,10 @@ function TelegramActions({
             <MoreHorizontal />
           </DropdownMenu>
         </span>
-        <span className="integration-connected" title={t('Connected')}>
+        <span
+          className="integration-connected inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground"
+          title={t('Connected')}
+        >
           <Check aria-hidden="true" />
           <span className="sr-only">{t('Connected')}</span>
         </span>
@@ -76,7 +79,7 @@ export function TelegramCard({
   category: 'all' | 'code_issues' | 'messaging' | 'connected'
   query: string
 }) {
-  const { t, i18n } = useTranslation('settings')
+  const { t } = useTranslation('settings')
   const [connectLink, setConnectLink] = useState<{ link: string; expiresAt: string } | null>(null)
   const statusKey = [scope, 'telegram'] as const
   const status = useQuery({
@@ -116,8 +119,13 @@ export function TelegramCard({
   return (
     <div data-slot="telegram-integration" className="flex flex-col gap-2">
       <article data-slot="integration-card" className="flex flex-col gap-1.5">
-        <div className="integration-row">
-          <span aria-hidden="true" data-slot="icon-tile" data-tone={tileTone} className="integration-logo">
+        <div className="flex min-h-14 items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted/50">
+          <span
+            aria-hidden="true"
+            data-slot="icon-tile"
+            data-tone={tileTone}
+            className="integration-logo flex size-8 shrink-0 items-center justify-center rounded-lg border bg-card text-foreground shadow-xs"
+          >
             <Send />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -132,7 +140,10 @@ export function TelegramCard({
                 <span role="status" className="sr-only">
                   {t('Loading integration status')}
                 </span>
-                <span aria-hidden="true" className="settings-skeleton-bar h-3 w-36" />
+                <span
+                  aria-hidden="true"
+                  className="settings-skeleton-bar block h-3 w-36 rounded-md bg-muted"
+                />
               </div>
             ) : (
               <p className="truncate text-xs text-muted-foreground" title={meta}>
@@ -160,26 +171,31 @@ export function TelegramCard({
         />
       </article>
       {connectLink && !connected && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs"
-        >
-          <span className="text-muted-foreground">
-            {t('Expires {{date}}', {
-              date: new Date(connectLink.expiresAt).toLocaleTimeString(i18n.language),
-            })}
-          </span>
-          <a
-            href={connectLink.link}
-            target="_blank"
-            rel="noreferrer"
-            className="btn inline-flex items-center gap-2 rounded-lg border px-3 py-1 text-xs font-medium"
-          >
-            {t('Open Telegram')}
-            <ExternalLink />
-          </a>
-        </div>
+        <TelegramConnectBanner link={connectLink.link} expiresAt={connectLink.expiresAt} />
       )}
+    </div>
+  )
+}
+
+function TelegramConnectBanner({ link, expiresAt }: { link: string; expiresAt: string }) {
+  const { t, i18n } = useTranslation('settings')
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs"
+    >
+      <span className="text-muted-foreground">
+        {t('Expires {{date}}', { date: new Date(expiresAt).toLocaleTimeString(i18n.language) })}
+      </span>
+      <a
+        href={link}
+        target="_blank"
+        rel="noreferrer"
+        className="btn inline-flex items-center gap-2 rounded-lg border px-3 py-1 text-xs font-medium"
+      >
+        {t('Open Telegram')}
+        <ExternalLink />
+      </a>
     </div>
   )
 }

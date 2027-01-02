@@ -30,9 +30,9 @@ function CsvDataTable({
   const { t } = useTranslation('inspector')
   return (
     <TableViewport title={title}>
-      <table className="work-area-table">
+      <table className="work-area-table w-full text-left text-xs">
         <caption className="sr-only">{title}</caption>
-        <thead>
+        <thead className="sticky top-0 z-10 bg-muted">
           <tr>
             {headers.map((header, colIdx) => {
               const active = sort?.column === colIdx
@@ -43,6 +43,7 @@ function CsvDataTable({
                   scope="col"
                   aria-sort={ariaSort}
                   data-numeric={numericColumns[colIdx] ? 'true' : undefined}
+                  className="border-b border-r p-0 font-medium text-muted-foreground last:border-r-0"
                 >
                   <Button variant="ghost" title={t('Sortable')} onClick={() => onToggleSort(colIdx)}>
                     <span className="truncate">{header || String(colIdx + 1)}</span>
@@ -69,22 +70,59 @@ function CsvDataTable({
               </td>
             </tr>
           ) : (
-            rows.map((row, rowIdx) => (
-              <tr key={rowIdx}>
-                {headers.map((_, colIdx) => {
-                  const value = row[colIdx] ?? ''
-                  return (
-                    <td
-                      key={colIdx}
-                      data-numeric={numericColumns[colIdx] ? 'true' : undefined}
-                      title={value.length > 48 ? value : undefined}
-                    >
-                      {value}
-                    </td>
-                  )
-                })}
-              </tr>
-            ))
+            rows.map((row, rowIdx) => {
+              const last = rowIdx === rows.length - 1
+              return (
+                <tr key={rowIdx}>
+                  {headers.map((_, colIdx) => {
+                    const value = row[colIdx] ?? ''
+                    const numeric = numericColumns[colIdx]
+                    const cellTitle = value.length > 48 ? value : undefined
+                    if (numeric && last)
+                      return (
+                        <td
+                          key={colIdx}
+                          data-numeric="true"
+                          title={cellTitle}
+                          className="max-w-xs truncate border-r px-2.5 py-1.5 text-right align-top tabular-nums whitespace-nowrap text-foreground last:border-r-0"
+                        >
+                          {value}
+                        </td>
+                      )
+                    if (numeric)
+                      return (
+                        <td
+                          key={colIdx}
+                          data-numeric="true"
+                          title={cellTitle}
+                          className="max-w-xs truncate border-b border-r px-2.5 py-1.5 text-right align-top tabular-nums whitespace-nowrap text-foreground last:border-r-0"
+                        >
+                          {value}
+                        </td>
+                      )
+                    if (last)
+                      return (
+                        <td
+                          key={colIdx}
+                          title={cellTitle}
+                          className="max-w-xs truncate border-r px-2.5 py-1.5 align-top whitespace-nowrap text-foreground last:border-r-0"
+                        >
+                          {value}
+                        </td>
+                      )
+                    return (
+                      <td
+                        key={colIdx}
+                        title={cellTitle}
+                        className="max-w-xs truncate border-b border-r px-2.5 py-1.5 align-top whitespace-nowrap text-foreground last:border-r-0"
+                      >
+                        {value}
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })
           )}
         </tbody>
       </table>

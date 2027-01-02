@@ -1,5 +1,5 @@
-import { i18n } from '@mikka/i18n'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { i18n, loadI18nNamespace } from '@mikka/i18n'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   BillingUsageSummary,
   BillingView,
@@ -11,6 +11,11 @@ import type {
   WorkspaceMcpServerFull,
   WorkspaceUsage,
 } from '@mikka/client'
+
+beforeAll(async () => {
+  await loadI18nNamespace('settings')
+  await loadI18nNamespace('settings-plugins')
+})
 
 vi.mock('react-i18next', () => ({
   useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({

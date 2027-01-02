@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from '@tanstack/react-router'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { loadAutomationEditorI18n } from '@mikka/i18n'
+import { loadI18nNamespace } from '@mikka/i18n'
 import { api, type Account, type Bot, type Environment, type Schedule } from '@mikka/client'
 import { Button, Input, SegmentedControl } from '@mikka/ui'
 import { Clock3, Globe, Plus } from 'lucide-react'
@@ -20,7 +20,7 @@ import { workspaceRoute } from './workspaceRoutes'
 import type { AutomationTemplateId } from './AutomationTemplates'
 
 const AutomationEditorView = lazy(() =>
-  Promise.all([import('./AutomationEditorView'), loadAutomationEditorI18n()]).then(([m]) => ({
+  Promise.all([import('./AutomationEditorView'), loadI18nNamespace('automation-editor')]).then(([m]) => ({
     default: m.AutomationEditorView,
   })),
 )

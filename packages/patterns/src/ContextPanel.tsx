@@ -27,6 +27,7 @@ import {
   type InspectorTabId,
   type WorkAreaCloseAction,
 } from './workAreaModel'
+import { loadI18nNamespace } from '@mikka/i18n'
 import {
   INSPECTOR_TAB_ID,
   WorkAreaTabs,
@@ -37,9 +38,13 @@ import {
   type WorkAreaTab,
 } from './WorkAreaTabs'
 
-const ThreadInspectorTabs = lazy(() => import('./ThreadInspectorTabs'))
+const ThreadInspectorTabs = lazy(() =>
+  Promise.all([import('./ThreadInspectorTabs'), loadI18nNamespace('thread-inspector')]).then(([m]) => m),
+)
 const WorkerStepPane = lazy(() =>
-  import('./WorkerStepPane').then((module) => ({ default: module.WorkerStepPane })),
+  Promise.all([import('./WorkerStepPane'), loadI18nNamespace('thread-inspector')]).then(([m]) => ({
+    default: m.WorkerStepPane,
+  })),
 )
 
 function WorkspaceLinks({

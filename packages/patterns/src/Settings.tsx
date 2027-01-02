@@ -1,6 +1,15 @@
 import { useTranslation } from 'react-i18next'
-import { i18n } from '@mikka/i18n'
-import { lazy, Suspense, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { i18n, loadI18nNamespace } from '@mikka/i18n'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react'
 import { type Account, type Bot, type Environment } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
@@ -18,10 +27,14 @@ import { BotsPanel, WorkersPanel } from './settings/AgentPanels'
 import { MembersPanel, WorkspaceGeneralPanel } from './settings/WorkspacePanels'
 
 const SkillsMcpPanel = lazy(() =>
-  import('./settings/SkillsMcpPanel').then((m) => ({ default: m.SkillsMcpPanel })),
+  Promise.all([import('./settings/SkillsMcpPanel'), loadI18nNamespace('settings-plugins')]).then(([m]) => ({
+    default: m.SkillsMcpPanel,
+  })),
 )
 const DeveloperApiPanel = lazy(() =>
-  import('./settings/DeveloperApiPanel').then((m) => ({ default: m.DeveloperApiPanel })),
+  Promise.all([import('./settings/DeveloperApiPanel'), loadI18nNamespace('settings-plugins')]).then(
+    ([m]) => ({ default: m.DeveloperApiPanel }),
+  ),
 )
 
 type GroupId = 'personal' | 'compute' | 'agent' | 'workspace'
@@ -307,7 +320,19 @@ export function Settings(props: SettingsProps) {
   const section = resolveInitialSection(props.initialSection)
   const setSection = props.selectSection
   const [search, setSearch] = useState('')
+  const [zhSearchReady, setZhSearchReady] = useState(() => i18n.hasResourceBundle('zh-CN', 'personal'))
   const navRefs = useRef(new Map<SectionId, HTMLButtonElement>())
+
+  useEffect(() => {
+    if (zhSearchReady || !/\P{ASCII}/u.test(search)) return
+    let active = true
+    void loadI18nNamespace('personal').then(() => {
+      if (active) setZhSearchReady(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [search, zhSearchReady])
 
   const visibleSections = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -322,7 +347,7 @@ export function Settings(props: SettingsProps) {
     return q
       ? sections.filter(([, , label, keywords]) => (label + ' ' + keywords).toLowerCase().includes(q))
       : sections
-  }, [search, t])
+  }, [search, t, zhSearchReady])
 
   const visibleGroups = useMemo(
     () =>

@@ -58,7 +58,7 @@ export function ViewerHeader({
   return (
     <header
       data-slot="work-area-viewer-header"
-      className="work-area-viewer-header flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
+      className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2.5 text-xs"
     >
       <div className="work-area-viewer-identity flex min-w-0 items-center gap-2.5">
         <span

@@ -60,28 +60,40 @@ export function BlueprintInspectorSlot({
     return () => window.removeEventListener('keydown', escape)
   }, [open, selection, onSelect, onCollapse, layout])
   if (!open) return null
-  return (
+  const inspector = (
+    <BlueprintInspector
+      layout={layout}
+      selection={selection}
+      stageNames={props.stageNames}
+      recentRuns={props.recentRuns}
+      stageCounts={props.stageCounts}
+      workers={props.workers}
+      workersError={props.workersError}
+      onRetryWorkers={props.onRetryWorkers}
+      onCollapse={onCollapse}
+      onSelect={onSelect}
+      onOpenThread={props.onOpenThread}
+      threadHistory={props.threadHistory}
+      onOpenWorkers={props.onOpenWorkers}
+    />
+  )
+  return narrow ? (
     <div
       ref={panelRef}
       tabIndex={-1}
-      data-slot={narrow ? 'blueprint-inspector-overlay' : 'blueprint-inspector'}
-      className="flex min-h-0 flex-col p-3"
+      data-slot="blueprint-inspector-overlay"
+      className="absolute inset-0 z-40 flex min-h-0 flex-col bg-muted/50 p-3"
     >
-      <BlueprintInspector
-        layout={layout}
-        selection={selection}
-        stageNames={props.stageNames}
-        recentRuns={props.recentRuns}
-        stageCounts={props.stageCounts}
-        workers={props.workers}
-        workersError={props.workersError}
-        onRetryWorkers={props.onRetryWorkers}
-        onCollapse={onCollapse}
-        onSelect={onSelect}
-        onOpenThread={props.onOpenThread}
-        threadHistory={props.threadHistory}
-        onOpenWorkers={props.onOpenWorkers}
-      />
+      {inspector}
+    </div>
+  ) : (
+    <div
+      ref={panelRef}
+      tabIndex={-1}
+      data-slot="blueprint-inspector"
+      className="flex w-full max-w-84 shrink-0 min-h-0 flex-col p-3"
+    >
+      {inspector}
     </div>
   )
 }

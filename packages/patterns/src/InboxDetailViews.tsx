@@ -35,19 +35,31 @@ function InboxMetaPill({ kind, tab }: { kind: InboxAttentionKind | null; tab: 'o
   if (tab !== 'open') return null
   if (kind === 'spec_review')
     return (
-      <span data-slot="inbox-attention-pill" data-tone="attention" className="inbox-pill">
+      <span
+        data-slot="inbox-attention-pill"
+        data-tone="attention"
+        className="shrink-0 rounded-sm border border-status-attention/25 bg-status-attention/10 px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-status-attention"
+      >
         {t('Plan review')}
       </span>
     )
   if (kind === 'blocked')
     return (
-      <span data-slot="inbox-attention-pill" data-tone="attention" className="inbox-pill">
+      <span
+        data-slot="inbox-attention-pill"
+        data-tone="attention"
+        className="shrink-0 rounded-sm border border-status-attention/25 bg-status-attention/10 px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-status-attention"
+      >
         {t('Blocked')}
       </span>
     )
   if (kind === 'failed')
     return (
-      <span data-slot="inbox-attention-pill" data-tone="destructive" className="inbox-pill">
+      <span
+        data-slot="inbox-attention-pill"
+        data-tone="destructive"
+        className="shrink-0 rounded-sm bg-diff-remove-bg px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-diff-remove-fg"
+      >
         {t('Failed')}
       </span>
     )
@@ -60,24 +72,26 @@ export function InboxDetailHeader({
   kind,
   heading,
   metaLabel,
+  narrow,
 }: {
   item: InboxItem
   tab: 'open' | 'done'
   kind: InboxAttentionKind | null
   heading: string
   metaLabel: string
+  narrow?: boolean
 }) {
   const { t, i18n } = useTranslation(['shell', 'factory'])
   const at = item.completion?.at ?? item.occurredAt
   return (
     <header>
-      <p className="inbox-meta">
-        <span className="inbox-meta-glyph">
+      <p className="flex min-w-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+        <span className="inbox-meta-glyph flex size-3.5 shrink-0 items-center justify-center">
           <InboxKindGlyph kind={kind} />
         </span>
         <InboxMetaPill kind={kind} tab={tab} />
-        <span className="inbox-meta-text">
-          <span className="inbox-meta-source" dir="auto">
+        <span className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap">
+          <span className="min-w-0 truncate" dir="auto">
             {metaLabel}
           </span>
           {at && (
@@ -96,9 +110,23 @@ export function InboxDetailHeader({
           )}
         </span>
       </p>
-      <h2 className="inbox-q" tabIndex={-1} dir="auto">
-        {heading}
-      </h2>
+      {narrow ? (
+        <h2
+          className="mt-2.5 text-xl font-medium leading-snug tracking-tight text-balance wrap-anywhere text-foreground outline-none"
+          tabIndex={-1}
+          dir="auto"
+        >
+          {heading}
+        </h2>
+      ) : (
+        <h2
+          className="mt-2.5 text-2xl font-medium leading-snug tracking-tight text-balance wrap-anywhere text-foreground outline-none"
+          tabIndex={-1}
+          dir="auto"
+        >
+          {heading}
+        </h2>
+      )}
       {item.snoozedUntil && (
         <p className="mt-2 text-xs text-muted-foreground">
           {t('Snoozed until {{time}}', { time: formatInboxTime(item.snoozedUntil, i18n.language) })}
@@ -147,17 +175,31 @@ export function InboxKindGlyph({ kind }: { kind: InboxAttentionKind | null }) {
 }
 
 export function InboxSentMark({ large }: { large?: boolean }) {
-  return (
-    <svg
-      data-large={large || undefined}
-      className="inbox-sent-mark"
-      viewBox="0 0 24 24"
-      width={large ? 36 : 24}
-      height={large ? 36 : 24}
-      aria-hidden="true"
-    >
+  const paths = (
+    <>
       <circle className="inbox-sent-ring" cx="12" cy="12" r="10.25" />
       <path className="inbox-sent-tick" d="m7.6 12.3 3 3 5.8-6.2" pathLength={1} />
+    </>
+  )
+  return large ? (
+    <svg
+      className="size-9 shrink-0 overflow-visible"
+      viewBox="0 0 24 24"
+      width={36}
+      height={36}
+      aria-hidden="true"
+    >
+      {paths}
+    </svg>
+  ) : (
+    <svg
+      className="size-6 shrink-0 overflow-visible"
+      viewBox="0 0 24 24"
+      width={24}
+      height={24}
+      aria-hidden="true"
+    >
+      {paths}
     </svg>
   )
 }
@@ -186,13 +228,17 @@ export function InboxSentView({
   )
   if (compact) {
     return (
-      <div role="status" data-slot="inbox-confirmation" className="inbox-sent-banner">
+      <div
+        role="status"
+        data-slot="inbox-confirmation"
+        className="inbox-sent mb-4 flex items-center gap-2.5 rounded-xl border bg-card px-3 py-2 shadow-xs"
+      >
         {body}
       </div>
     )
   }
   return (
-    <div role="status" data-slot="inbox-confirmation" className="inbox-sent">
+    <div role="status" data-slot="inbox-confirmation" className="inbox-sent mt-6 flex items-start gap-3">
       {body}
     </div>
   )
@@ -211,7 +257,7 @@ export function InboxEmptyState(p: {
     <section
       data-slot="inbox-detail"
       aria-label={t('Inbox detail')}
-      className="capy-scroll inbox-detail-pane"
+      className="capy-scroll inbox-detail-pane relative flex min-h-0 min-w-0 flex-1 flex-col"
     >
       {(p.confirmation || Boolean(p.error)) && (
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-6 pt-8">
@@ -222,8 +268,8 @@ export function InboxEmptyState(p: {
         </div>
       )}
       {p.empty && !p.error && (
-        <div data-slot="inbox-empty" className="inbox-center">
-          <div className="inbox-caught">
+        <div data-slot="inbox-empty" className="flex flex-1 items-center justify-center px-6 py-8">
+          <div className="inbox-caught flex flex-col items-center gap-3 text-center">
             <InboxSentMark large />
             <h2 className="text-base font-medium text-foreground">
               {p.tab === 'open' ? t('You’re all caught up') : t('No completed items')}
@@ -270,12 +316,17 @@ export function InboxFactsCard({
 
   if (!rows.length) return null
   return (
-    <div className="inbox-answer">
-      <dl data-slot="inbox-facts" className="inbox-facts">
+    <div className="mt-6 md:mt-8">
+      <dl
+        data-slot="inbox-facts"
+        className="divide-y divide-border rounded-xl border bg-card px-4 py-1 shadow-xs"
+      >
         {rows.map((row) => (
-          <div key={row.label} className="inbox-fact-row">
-            <dt>{row.label}</dt>
-            <dd dir="auto">{row.value}</dd>
+          <div key={row.label} className="flex min-h-10 items-center gap-3">
+            <dt className="w-20 shrink-0 text-xs text-muted-foreground">{row.label}</dt>
+            <dd className="min-w-0 flex-1 py-2.5 text-sm wrap-anywhere text-foreground" dir="auto">
+              {row.value}
+            </dd>
           </div>
         ))}
       </dl>
@@ -299,9 +350,9 @@ export function InboxDoneView({
   const reopen = primary === 'reopen'
   const Icon = reopen ? RotateCcw : ExternalLink
   return (
-    <div data-slot="inbox-done" className="inbox-done">
-      <div className="inbox-chosen">
-        <div className="inbox-chosen-row">
+    <div data-slot="inbox-done" className="mt-6 flex flex-col gap-4">
+      <div className="rounded-xl border bg-card shadow-xs">
+        <div className="inbox-chosen-row flex min-h-11 items-center gap-2.5 px-4 text-sm">
           <Check aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate font-medium text-foreground" dir="auto">
             {inboxCompletionLabel(item)}
