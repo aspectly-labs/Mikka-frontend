@@ -68,10 +68,12 @@ function useNewThreadDraft(props: NewThreadProps) {
       : undefined
     if (selected) props.selectFactory(selected.id)
     update({
+      repositoryKeys: choices.repositoryKeys,
       ...patch,
       ...(selected &&
         (selected.id !== botId || stale) && {
           repositoryKey: undefined,
+          repositoryKeys: undefined,
           foremanModel: undefined,
           expectedUnavailableDeviceId: undefined,
         }),
@@ -168,6 +170,7 @@ async function buildThreadStartPayload({
     botId,
     environmentId: effectiveEnvId,
     repositoryKey: choices.repositoryKey,
+    repositoryKeys: choices.repositoryKeys?.length ? choices.repositoryKeys : undefined,
     delivery: draft.delivery,
     needsSpec: draft.needsSpec,
     foremanModel: choices.foremanModel,
