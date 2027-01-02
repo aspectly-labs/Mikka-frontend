@@ -46,7 +46,7 @@ function InlineMultiPicker(p: {
   const labels = new Map(p.options.map((o) => [o.id, o.label]))
   const remaining = p.options.filter((o) => !p.selected.includes(o.id))
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       {p.selected.map((id) => {
         const text = labels.get(id) ?? (p.formatMissing ? p.formatMissing(id) : id)
         return (
@@ -101,7 +101,7 @@ function BuiltInSentenceRow(p: {
     source === 'github' ? t('Add repo') : source === 'linear' ? t('Add team') : t('Add channel')
   const eventItems = events.map((id) => ({ id, label: localizeBuiltInEvent(id) }))
   return (
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-auto flex-wrap items-center gap-2">
       <AgentBrandMark brand={source} />
       <Picker
         label={t('Event')}
@@ -113,7 +113,7 @@ function BuiltInSentenceRow(p: {
         <span className="truncate">{localizeBuiltInEvent(row.event)}</span>
         <ChevronDown />
       </Picker>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">{t('in')}</span>
         {meta.error ? (
           <Notice error={meta.error} retry={meta.retry} />
@@ -152,7 +152,7 @@ function ActiveFilterPills({ row }: { row: TriggerEventDraft }) {
   if (row.runWhen.trim()) pills.push(t('Run condition') + ': ' + row.runWhen.trim())
   if (!pills.length) return null
   return (
-    <div data-slot="trigger-filter-summary" className="flex flex-wrap items-center gap-1.5">
+    <div data-slot="trigger-filter-summary" className="flex min-w-0 flex-wrap items-center gap-1.5">
       {pills.map((label) => (
         <StatusPill key={label} tone="neutral">
           {label}
@@ -204,7 +204,7 @@ export function AutomationEventTriggerRow(p: {
             patch={patch}
           />
         )}
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <Button
             variant="ghost"
             aria-pressed={showFilters}

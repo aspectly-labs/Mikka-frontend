@@ -1,3 +1,5 @@
+import { Fragment } from 'react'
+import { Button, Disclosure } from '@mikka/ui'
 import { i18n } from '@mikka/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FactoryFlowData, InboxItem } from '@mikka/client'
@@ -142,6 +144,7 @@ function walkTree(node: unknown, visit: (el: ElementNode) => void, skipHookCompo
     )
     return
   }
+  if (el.type === Fragment) walkTree(el.props?.children, visit, skipHookComponents)
   if (typeof el.type === 'string') {
     visit(el)
     if (el.props?.children !== undefined) walkTree(el.props.children, visit, skipHookComponents)
@@ -266,6 +269,46 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     expect(collectText(SpecificationPreview({ plan: specification }))).toBe(
       '快速搜索记录第一版范围。文档更新 NOTES.md。补充键盘操作。验收条件检索按回车打开首项。',
     )
+  })
+
+  it('keeps the prior plan and feedback read-only, with one decision for the revision', () => {
+    const previousRevision = {
+      feedback: '补充键盘操作。',
+      plan: {
+        title: null,
+        summary: '仅支持鼠标。',
+        sections: [],
+        criteria: [{ heading: '选择', items: ['点击打开。'] }],
+      },
+    }
+    const handoff = {
+      taskId: crypto.randomUUID(),
+      issueId: crypto.randomUUID(),
+      revision: 4,
+      kind: 'spec_review' as const,
+      specification: {
+        runId: crypto.randomUUID(),
+        digest: 'a'.repeat(64),
+        title: null,
+        summary: '支持回车键。',
+        sections: [],
+        criteria: [],
+        previousRevision,
+      },
+    }
+    const review = FactoryHandoff({ scope: 'workspace', handoff, busy: false, onMutated: vi.fn() })
+    const controls: ElementNode[] = []
+    walkTree(review, (node) => {
+      if (node.type === Button || node.type === Disclosure) controls.push(node)
+    })
+    expect(controls[0]?.props?.trigger).toBe('上一版方案和修改意见')
+    expect(controls[0]?.props?.defaultOpen).not.toBe(true)
+    expect(collectText(controls[0]?.props?.children)).toBe(
+      '你的修改意见补充键盘操作。上一版方案仅支持鼠标。验收条件选择点击打开。',
+    )
+    expect(collectText(review)).toContain('上一版方案和修改意见')
+    expect(collectText(review)).toContain('修订后的方案支持回车键。')
+    expect(controls.slice(1).map(collectText)).toEqual(['要求修改', '批准修订后的方案'])
   })
 
   it('only offers revision for a complete but oversized plan', async () => {

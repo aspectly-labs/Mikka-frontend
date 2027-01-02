@@ -395,7 +395,7 @@ export const coreApi = {
     rpc(z.array(bot), 'bots.listBotsForWorkspace', [workspaceId], signal),
   environments: (workspaceId: string, signal?: AbortSignal) =>
     rpc(environments, 'bots.listBotEnvironments', [workspaceId], signal),
-  createBot: (workspaceId: string, name: string, environmentId?: string, idempotencyKey?: string) =>
+  createBot: (workspaceId: string, name: string, environmentId: string, idempotencyKey?: string) =>
     mutateRpc(
       bot,
       'bots.createBot',

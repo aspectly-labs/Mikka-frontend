@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
   api,
   ApiError,
-  type FactoryWorker,
   type FactoryWorkerCreateInput,
   type WorkerEffort,
   type WorkerRouting,
@@ -290,10 +289,16 @@ export function useWorkerRouting(
   error: unknown,
   change: (route: RoutingDraft) => void,
   openSettings: OpenSettings,
+  reviewAfter?: WorkerRouting,
 ) {
   const { t } = useTranslation('factory')
   const cloud = value.place === 'cloud'
-  const { queries, machines, rejected, ready } = useWorkerCatalog(
+  const {
+    queries,
+    machines: catalog,
+    rejected,
+    ready,
+  } = useWorkerCatalog(
     scope,
     workspaceId,
     cloud,
@@ -301,6 +306,11 @@ export function useWorkerRouting(
     t('Offline', { ns: 'inspector' }),
     t('Disabled', { ns: 'personal' }),
   )
+  const machines = reviewAfter
+    ? catalog.filter(
+        (m) => m.id === 'cloud' || (reviewAfter.place === 'device' && reviewAfter.deviceId === m.id),
+      )
+    : catalog
   const selectableMachines = machines.filter((item) => !item.disabled)
   const machineId = cloud ? 'cloud' : value.deviceId
   const machine = machines.find((item) => item.id === machineId && !item.disabled)
@@ -323,7 +333,7 @@ export function useWorkerRouting(
     <div data-slot="worker-routing" className="grid min-w-0 grid-cols-1 gap-3 border-t pt-3">
       <PickerField
         label={t('Machine', { ns: 'threads' })}
-        value={machine?.id ?? ''}
+        value={machineId ?? ''}
         placeholder={
           machineId ? t('Device unavailable', { ns: 'threads' }) : t('Choose machine', { ns: 'threads' })
         }
@@ -359,7 +369,7 @@ export function useWorkerRouting(
         <p role="alert" className="text-xs text-destructive">
           {missingAgent
             ? t('The selected agent is unavailable on this machine.')
-            : t('Connect an online device with Codex, Claude Code, or Cursor, or choose another machine.')}
+            : t('Connect a device or choose another machine.')}
         </p>
       )}
       {queries.map((query, index) => (
@@ -375,68 +385,9 @@ export function useWorkerRouting(
       </div>
     </div>
   )
-  return { fields, assignment: ready ? assignmentFor(value, selected, model.offered) : undefined }
-}
-
-export function StageWorkerSettings({
-  scope,
-  workspaceId,
-  worker,
-  onSaved,
-  openSettings,
-}: {
-  scope: string
-  workspaceId: string
-  worker: FactoryWorker
-  onSaved: () => void
-  openSettings: OpenSettings
-}) {
-  const { t } = useTranslation('factory')
-  const client = useQueryClient()
-  const initial = useRef(worker).current
-  const [route, setRoute] = useState<RoutingDraft>()
-  const [intent, setIntent] = useState(() => crypto.randomUUID())
-  const invalidateKeys = [
-    [scope, 'factoryWorkers', workspaceId],
-    [scope, 'factoryBlueprints', workspaceId],
-    [scope, 'agentProfiles'],
-  ] as const
-  const save = useMutation({
-    mutationFn: (routing: Assignment) =>
-      api.updateFactoryWorker(workspaceId, initial.id, { version: initial.version ?? 1, routing }, intent),
-    onSuccess: () => Promise.all(invalidateKeys.map((queryKey) => client.invalidateQueries({ queryKey }))),
-    onError: (err) => {
-      if (err instanceof ApiError && err.status === 409) {
-        void client.invalidateQueries({ queryKey: [scope, 'factoryWorkers', workspaceId] })
-      }
-    },
-  })
-  const { fields, assignment } = useWorkerRouting(
-    scope,
-    workspaceId,
-    route ?? editableRoute(initial.routing),
-    save.error,
-    (next) => {
-      setRoute(next)
-      setIntent(crypto.randomUUID())
-      save.reset()
-    },
-    openSettings,
-  )
-  return (
-    <div inert={save.isPending} className="grid min-w-0 grid-cols-1 gap-3">
-      {fields}
-      <Notice error={save.error} />
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs text-muted-foreground">{t('New assignments use these settings.')}</span>
-        <Button
-          variant="primary"
-          disabled={!assignment || save.isPending || !route}
-          onClick={() => assignment && save.mutate(assignment, { onSuccess: onSaved })}
-        >
-          {save.isPending ? t('Saving…') : t('Save')}
-        </Button>
-      </div>
-    </div>
-  )
+  return {
+    fields,
+    empty: ready && !machineId && !selectableMachines.length,
+    assignment: ready ? assignmentFor(value, selected, model.offered) : undefined,
+  }
 }

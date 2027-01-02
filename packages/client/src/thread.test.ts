@@ -242,12 +242,20 @@ it('reads the authoritative queue and drops its previous contents on an append w
     requestId: crypto.randomUUID(),
     failureCode: null,
   }
+  const movable = { ...item, moveUpToken: null, moveDownToken: crypto.randomUUID() }
+  const ordered = { modes: ['queue'], queued: [movable] }
+  expect(detail.parse({ ...view, delivery: ordered }).delivery).toEqual(ordered)
   const delivery = { modes: ['queue', 'steer'], queued: [item] }
   const held = detail.parse({ ...view, delivery })
   expect(held.delivery).toEqual(delivery)
   const append = { ...view, historyPage: { ...view.historyPage, append: true } }
   expect(mergeHistory(held, append).delivery).toBeUndefined()
-  for (const invalid of [{ status: 'delivered' }, { id: 'other' }, { canSendNow: 'true' }]) {
+  for (const invalid of [
+    { status: 'delivered' },
+    { id: 'other' },
+    { canSendNow: 'true' },
+    { moveDownToken: 'bad' },
+  ]) {
     expect(
       detail.safeParse({ ...view, delivery: { ...delivery, queued: [{ ...item, ...invalid }] } }).success,
     ).toBe(false)

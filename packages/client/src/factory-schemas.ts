@@ -249,15 +249,18 @@ export const factoryTaskFlow = o({
 })
 // Only the current task's GET /flow includes the plan for review.
 const specificationGroups = a(o({ heading: str, items: a(str) }))
+const planContent = o({
+  title: nul(str),
+  summary: nul(str),
+  sections: specificationGroups,
+  criteria: specificationGroups,
+})
 export const factoryFlowData = extend(factoryTaskFlow, {
   specification: opt(
-    o({
+    extend(planContent, {
       runId: uuid,
       digest: nul(str.check(regex(/^[0-9a-f]{64}$/))),
-      title: nul(str),
-      summary: nul(str),
-      sections: specificationGroups,
-      criteria: specificationGroups,
+      previousRevision: opt(o({ feedback: str, plan: planContent })),
     }),
   ),
 })

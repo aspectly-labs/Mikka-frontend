@@ -166,6 +166,7 @@ export function BlueprintRunsList(p: {
         </p>
       )}
       {p.runs.map((run) => {
+        const target = run.homeBotId ? 'bot:' + run.homeBotId : run.threadId && 'thread:' + run.threadId
         const worker = run.workerId ? p.workers.find((w) => w.id === run.workerId) : undefined
         const label =
           run.status === 'failed'
@@ -189,18 +190,16 @@ export function BlueprintRunsList(p: {
                   {date(run.updatedAt)}
                 </time>
               </span>
-              {!run.threadId && (
-                <span className="text-muted-foreground">{t('No thread link available')}</span>
-              )}
+              {!target && <span className="text-muted-foreground">{t('No thread link available')}</span>}
             </span>
           </>
         )
-        return run.threadId ? (
+        return target ? (
           <Button
             key={run.id}
             variant="row"
-            data-thread-view={'thread:' + run.threadId}
-            onClick={() => void p.onOpenThread('thread:' + run.threadId)}
+            data-thread-view={target}
+            onClick={() => void p.onOpenThread(target)}
           >
             {row}
           </Button>
