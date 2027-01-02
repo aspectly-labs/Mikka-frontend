@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
+import { BotQuoteDock } from './BotQuoteDock'
 import { lostConnection } from './SendFailure'
 import { replyDraft } from './replyDraft'
 import { workerSetupFailure } from './WorkerSetup'
@@ -116,6 +117,7 @@ function botDraft(
     failed &&
     failed.expectedQuestionId === current &&
     failed.expectedModelId === menu.selected?.id &&
+    failed.quote === draft.quote &&
     failed.text === formatBotDraftText(draft.text, draft.attachments)
       ? failed
       : undefined
@@ -125,7 +127,10 @@ function botDraft(
     const text = patch.text ?? draft.text
     update({
       ...patch,
-      foremanModel: text ? (patch.foremanModel ?? draft.foremanModel ?? menu.picked) : undefined,
+      foremanModel:
+        text || ('quote' in patch ? patch.quote : draft.quote)
+          ? (patch.foremanModel ?? draft.foremanModel ?? menu.picked)
+          : undefined,
     })
   })
   return { ...editor, retryInput, awaitingAcceptance: pending && pending.id === draft.submissionId }
@@ -218,6 +223,7 @@ function botSubmission(
     expectedModelId,
     expectedQuestionId,
     workspace: account.workspace.id,
+    quote: draft.quote,
     text: formatBotDraftText(draft.text, attachments),
     ...rest,
   }
@@ -234,12 +240,14 @@ type BotChatProps = {
 }
 
 function BotComposerDock({
+  quote,
   notice,
   error,
   automationStarted,
   unavailable,
   t,
 }: {
+  quote: Parameters<typeof BotQuoteDock>[0]
   notice?: React.ReactNode
   error: unknown
   automationStarted: boolean
@@ -248,6 +256,13 @@ function BotComposerDock({
 }) {
   return (
     <>
+      <BotQuoteDock
+        botId={quote.botId}
+        enabled={quote.enabled}
+        local={quote.local}
+        quote={quote.quote}
+        edit={quote.edit}
+      />
       {unavailable && (
         <p role="alert" className="mb-2 text-sm text-muted-foreground">
           {t('This bot cannot send messages right now.')}
@@ -325,6 +340,13 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             attachmentScope={!local ? { kind: 'bot', id: bot.id } : undefined}
             dock={
               <BotComposerDock
+                quote={{
+                  botId: bot.id,
+                  enabled: canSend && !working && !history.error && history.isFetchedAfterMount && !local,
+                  local,
+                  quote: pending ? undefined : draft.quote,
+                  edit,
+                }}
                 unavailable={online && ready && !chat.enabled && !history.error}
                 notice={online && menu.notice}
                 error={automation.error}
@@ -348,7 +370,8 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             disabled={awaitingAcceptance || (!working && !!history.error)}
             controlsDisabled={controlsDisabled}
             sendDisabled={
-              !canSend || (local && !!(draft.image || draft.mentions?.length || draft.attachments?.length))
+              !canSend ||
+              (local && !!(draft.quote || draft.image || draft.mentions?.length || draft.attachments?.length))
             }
             draft={awaitingAcceptance ? { text: '' } : draft}
             retryError={retryInput && !lostConnection(turn.error) ? turn.error : undefined}

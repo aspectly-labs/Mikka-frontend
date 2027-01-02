@@ -11,7 +11,7 @@ type ChatRow = Message | (Omit<Message, 'position' | 'createdAt'> & { position?:
 
 export function pendingTurn(
   items: Message[],
-  pending: Pick<Submission, 'id' | 'text' | 'image'>,
+  pending: Pick<Submission, 'id' | 'text' | 'image' | 'quote'>,
   stream: StreamSnapshot,
 ): { items: ChatRow[]; streaming: boolean } {
   const { streamId, text, parts } = stream
@@ -29,6 +29,7 @@ export function pendingTurn(
       from: 'person',
       submissionId: pending.id,
       text: pending.text,
+      ...(pending.quote ? { quote: pending.quote } : {}),
       tools: [],
       images: pending.image ? 1 : 0,
     })
@@ -46,6 +47,7 @@ export type Submission = {
   owner: string
   workspace: string
   text: string
+  quote?: Message['quote']
   mentions?: StructuredMention[]
   image?: { data: string; mediaType: string }
 }
@@ -68,6 +70,7 @@ export async function send(input: Submission, signal: AbortSignal): Promise<Crea
         expectedModelId: input.expectedModelId,
         expectedQuestionId: input.expectedQuestionId,
         botId: input.botId,
+        ...(input.quote ? { quote: input.quote } : {}),
         ...(input.mentions?.length ? { mentions: input.mentions } : {}),
       },
       headers: {

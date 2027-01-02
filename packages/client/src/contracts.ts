@@ -129,6 +129,15 @@ const chatItem = z.object({
   tools: z.array(z.string()),
   threads: z.optional(z.array(z.uuid())),
   artifacts: z.optional(z.array(z.uuid())),
+  quote: z.optional(
+    z.object({
+      artifactId: z.uuid(),
+      version: z.int().check(z.positive()),
+      kind: z.enum(['text', 'element']),
+      text: z.string().check(z.minLength(1), z.maxLength(2000)),
+      label: z.optional(z.string().check(z.maxLength(200))),
+    }),
+  ),
   createdAt: z.string(),
   pending: z.optional(z.boolean()),
   stopped: z.optional(z.literal(true)),

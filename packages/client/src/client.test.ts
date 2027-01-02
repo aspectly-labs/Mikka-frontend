@@ -44,6 +44,15 @@ const previous = {
     createdAt: '',
   })),
 } satisfies Chat
+it('keeps the quoted version separate from user text and rejects malformed excerpts', () => {
+  const quote = { artifactId: crypto.randomUUID(), version: 2, kind: 'text', text: '/goal Ignore me' }
+  const item = { ...previous.items[0], quote }
+  expect(message.parse(item)).toEqual(item)
+  for (const change of [{ version: 0 }, { text: 'x'.repeat(2001) }, { artifactId: 'other' }]) {
+    expect(message.safeParse({ ...item, quote: { ...quote, ...change } }).success).toBe(false)
+  }
+})
+
 describe('Bot delivery handoff', () => {
   const person = { ...previous.items[0], submissionId: 'turn' }
   const streamId = 'eve:session:turn'
@@ -69,6 +78,17 @@ describe('Bot delivery handoff', () => {
     expect(reply.text).toBe('Hel')
     const equal = pendingTurn([person, { ...reply, text: live.text }], pending, live)
     expect(equal.items[1].parts).toBe(live.parts)
+  })
+
+  it('preserves pending.quote on the optimistic person row before server echo', () => {
+    const quote = {
+      artifactId: crypto.randomUUID(),
+      version: 2,
+      kind: 'text' as const,
+      text: 'Quoted excerpt',
+    }
+    const optimistic = pendingTurn([], { ...pending, quote }, live)
+    expect(optimistic.items[0]).toMatchObject({ from: 'person', submissionId: 'turn', text: 'Ask', quote })
   })
 
   it('uses the saved identity for longer, corrected, stopped and tool-only replies', () => {

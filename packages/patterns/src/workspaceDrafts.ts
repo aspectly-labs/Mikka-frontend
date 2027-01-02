@@ -6,16 +6,21 @@ import { isDraft } from './workspaceRoutes'
 export type Drafts = Record<string, Draft>
 export type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 
-export function needsCurrentWorkspace(draft: Draft) {
+function hasUploadOrSend(draft: Draft) {
   return !!(draft.image || draft.attachments?.length || draft.pendingStart || draft.submissionId)
 }
 
-export function assertWorkspaceSwitch(drafts: Drafts) {
-  if (Object.values(drafts).some(needsCurrentWorkspace)) throw new ApiError(409, 'workspaceDraftPending')
+export function needsCurrentWorkspace(draft: Draft) {
+  return !!draft.quote || hasUploadOrSend(draft)
 }
 
+export function assertWorkspaceSwitch(drafts: Drafts) {
+  if (Object.values(drafts).some(hasUploadOrSend)) throw new ApiError(409, 'workspaceDraftPending')
+}
+
+// An intentional switch can keep a selection in the source workspace's in-memory draft.
 export function canRestoreDraft(draft: Draft) {
-  return !!draft.text && !needsCurrentWorkspace(draft)
+  return (!!draft.text || !!draft.quote) && !hasUploadOrSend(draft)
 }
 
 export function nextSavedDrafts(

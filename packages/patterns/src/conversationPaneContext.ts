@@ -1,8 +1,9 @@
 import { createContext, useContext } from 'react'
-import type { Account } from '@mikka/client'
+import type { Account, Submission } from '@mikka/client'
 import type { OpenView } from './controls'
 import type { ArtifactListRow } from './workAreaModel'
 
+export type QuoteTarget = { botId: string; add: (quote: NonNullable<Submission['quote']>) => void }
 export type ConversationPaneContextValue = {
   account?: Account
   scope?: string
@@ -14,6 +15,9 @@ export type ConversationPaneContextValue = {
   inspectorOpen?: boolean
   toggleInspector?: () => void
   openArtifact?: (artifact: ArtifactListRow) => void
+  quoteTarget?: QuoteTarget
+  setQuoteTarget?: (target: QuoteTarget | undefined) => void
+  closeDrawer?: () => void
   registerStop?: (fn?: () => void) => void
 }
 
