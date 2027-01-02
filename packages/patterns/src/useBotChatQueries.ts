@@ -10,7 +10,7 @@ import {
   type StreamSnapshot,
   type Submission,
 } from '@mikka/client'
-import { useMessageScroller } from './ai-elements/chat'
+import { useScrollToLatest } from './ai-elements/chat'
 import type { Draft } from './Composer'
 import { useIntentKey } from './controls'
 import { chatQuery } from './conversationQueries'
@@ -73,7 +73,7 @@ export function useBotChatTurn(
   active: Chat['deviceTurn'],
   update: (patch: Partial<Draft>, completedId?: string) => void,
 ) {
-  const { scrollToEnd } = useMessageScroller()
+  const scrollToLatest = useScrollToLatest()
   const client = useQueryClient()
   const intents = useIntentKey()
   const [stream, setStream] = useState<StreamSnapshot>(EMPTY_STREAM)
@@ -129,7 +129,7 @@ export function useBotChatTurn(
   function submit(input: ChatTurn) {
     if (turn.isPending || controller.current) return
     setFailed(undefined)
-    scrollToEnd()
+    scrollToLatest()
     setAdmitting(true)
     update({ submissionId: input.id, foremanModel: { id: input.expectedModelId } })
     setPending(input)
