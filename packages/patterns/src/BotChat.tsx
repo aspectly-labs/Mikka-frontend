@@ -159,7 +159,6 @@ function renderBotChatNotices(
         </div>
       )}
       <Notice error={retry.error} />
-      {!chat.enabled && <p role="alert">{t('This bot cannot send messages right now.')}</p>}
       <Notice error={history.error} retry={history.refetch} />
       {(!chat.error || failed) && !retryInput && <Notice error={turn.error} />}
       <Notice error={stop.error} />
@@ -184,27 +183,20 @@ function BotHeader({ name }: { name: string }) {
   )
 }
 
-function BotLoadingState({
-  name,
-  error,
-  retry,
-  loadingText,
-}: {
-  name: string
-  error: unknown
-  retry: () => void
-  loadingText: string
-}) {
+function ChatLoading() {
+  const { t } = useTranslation('threads')
+  return (
+    <p role="status" className="m-auto text-muted-foreground">
+      {t('Loading chat…')}
+    </p>
+  )
+}
+
+function BotLoadingState({ name, error, retry }: { name: string; error: unknown; retry: () => void }) {
   return (
     <div className="flex flex-1 flex-col min-h-0">
       <BotHeader name={name} />
-      {error ? (
-        <Notice error={error} retry={retry} />
-      ) : (
-        <p className="m-auto text-muted-foreground" role="status">
-          {loadingText}
-        </p>
-      )}
+      {error ? <Notice error={error} retry={retry} /> : <ChatLoading />}
     </div>
   )
 }
@@ -246,16 +238,23 @@ function BotComposerDock({
   notice,
   error,
   automationStarted,
+  unavailable,
   t,
 }: {
   notice?: React.ReactNode
   error: unknown
   automationStarted: boolean
+  unavailable: boolean
   t: Translate
 }) {
   return (
     <>
-      {notice}
+      {unavailable && (
+        <p role="alert" className="mb-2 text-sm text-muted-foreground">
+          {t('This bot cannot send messages right now.')}
+        </p>
+      )}
+      {notice && <div className="mb-2">{notice}</div>}
       <Notice error={error} />
       {automationStarted && (
         <p role="status" className="text-xs text-muted-foreground">
@@ -297,14 +296,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
     return () => registerStop(undefined)
   }, [registerStop, working, controlsDisabled, stop])
   if (!chat) {
-    return (
-      <BotLoadingState
-        name={name}
-        error={history.error}
-        retry={history.refetch}
-        loadingText={t('Loading chat…')}
-      />
-    )
+    return <BotLoadingState name={name} error={history.error} retry={history.refetch} />
   }
   const visible = pending && pendingTurn(chat.items, pending, stream)
   const empty = !chat.items.length && !working && !chat.error
@@ -325,7 +317,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
         )}
         {!empty && renderBotMessageLog(t, queries, bot.name, chat, visible, working, open)}
         {renderBotChatNotices(t, chat, working, queries, turnState, online && canSend, local, retryInput)}
-        <Suspense fallback={null}>
+        <Suspense fallback={<ChatLoading />}>
           <LazyComposer
             online={online}
             scope={local ? undefined : scope}
@@ -334,7 +326,8 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             attachmentScope={!local ? { kind: 'bot', id: bot.id } : undefined}
             dock={
               <BotComposerDock
-                notice={menu.notice}
+                unavailable={online && ready && !chat.enabled && !history.error}
+                notice={online && menu.notice}
                 error={automation.error}
                 automationStarted={automation.isSuccess}
                 t={t}
@@ -369,7 +362,10 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
                 menu={menu}
                 scope={scope}
                 disabled={working}
-                saved={(id) => edit({ foremanModel: { id } })}
+                saved={(id) => {
+                  edit({ foremanModel: { id } })
+                  if (!chat.enabled) void history.refetch()
+                }}
               />
             }
             submit={(extras) =>
