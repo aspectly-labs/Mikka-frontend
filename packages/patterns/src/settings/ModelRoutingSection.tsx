@@ -110,7 +110,10 @@ export function renderCredentialBoundaries(t: SettingsT) {
       <div data-slot="credential-boundaries">
         <CardList>
           <div className="flex min-h-14 items-center gap-3 px-4 py-2.5">
-            <span aria-hidden="true" className="models-provider-tile">
+            <span
+              aria-hidden="true"
+              className="models-provider-tile flex size-7 shrink-0 items-center justify-center rounded-lg border bg-card text-foreground shadow-xs"
+            >
               <KeyRound />
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -124,7 +127,10 @@ export function renderCredentialBoundaries(t: SettingsT) {
             </div>
           </div>
           <div className="flex min-h-14 items-center gap-3 px-4 py-2.5">
-            <span aria-hidden="true" className="models-provider-tile">
+            <span
+              aria-hidden="true"
+              className="models-provider-tile flex size-7 shrink-0 items-center justify-center rounded-lg border bg-card text-foreground shadow-xs"
+            >
               <Building2 />
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -183,7 +189,10 @@ function ProviderModelCard({
         trigger={
           <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 pr-1">
             <span className="flex min-w-0 items-center gap-2.5">
-              <span aria-hidden="true" className="models-provider-tile">
+              <span
+                aria-hidden="true"
+                className="models-provider-tile flex size-7 shrink-0 items-center justify-center rounded-lg border bg-card text-foreground shadow-xs"
+              >
                 <AgentBrandMark brand={harnessBrand(group.harness)} size="md" />
               </span>
               <span className="truncate text-sm font-medium text-foreground">{group.label}</span>

@@ -6571,7 +6571,7 @@ test('master-detail inbox keeps arrow keys on Open/Done and supports J/K, option
   await expect(preview).toHaveCount(0)
   const shortcuts = listPane.locator('[data-slot="inbox-shortcuts"]')
   await expect(shortcuts).toBeHidden()
-  const title = threadPane.locator('.inbox-ptab-name')
+  const title = threadPane.locator('[data-slot="inbox-ptab-name"]')
   await expect(title).toHaveText('Completed deployment plan')
   expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.keyboard.press('ArrowUp')

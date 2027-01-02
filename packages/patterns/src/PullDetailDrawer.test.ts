@@ -1,5 +1,5 @@
-import { i18n } from '@mikka/i18n'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { i18n, loadI18nNamespace } from '@mikka/i18n'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   api,
   ApiError,
@@ -11,6 +11,8 @@ import {
   type PullReviewThread,
 } from '@mikka/client'
 import { Button, Disclosure, Modal, Picker, SectionTabs, SegmentedControl, Textarea } from '@mikka/ui'
+
+beforeAll(() => loadI18nNamespace('thread-inspector'))
 
 type HookStateSlot = { value: unknown; setter: ReturnType<typeof vi.fn> }
 const stateOverrides: unknown[] = []

@@ -273,7 +273,7 @@ function WorkAreaTabItem({
         data-slot="work-area-tab"
         data-tab-kind={tab.kind}
         data-active={active || undefined}
-        className="work-area-tab shrink-0"
+        className="work-area-tab relative flex shrink-0 items-center rounded-md border border-transparent text-muted-foreground hover:text-foreground"
       >
         <Button
           ref={(node) => {
@@ -364,13 +364,13 @@ export function WorkAreaTabs({
     <nav
       data-slot="work-area-tabs"
       aria-label={t('Work area tabs')}
-      className="work-area-tabs flex items-center gap-1 rounded-lg border bg-muted/75 px-1.5 py-1.5"
+      className="flex min-h-11 items-center gap-1 rounded-lg border bg-muted/75 px-1.5 py-1.5"
     >
       <div
         data-slot="work-area-tab"
         data-tab-kind="inspector"
         data-active={activeId === INSPECTOR_TAB_ID || undefined}
-        className="work-area-tab shrink-0"
+        className="work-area-tab relative flex shrink-0 items-center rounded-md border border-transparent text-muted-foreground hover:text-foreground"
       >
         <Button
           ref={(node) => {

@@ -122,7 +122,7 @@ function BillingOverviewHero({
       data-slot="billing-hero"
       data-tone={curve.tone}
       aria-labelledby={headingId}
-      className="billing-hero flex flex-col overflow-hidden rounded-xl border bg-card"
+      className="tone-border flex flex-col overflow-hidden rounded-xl border bg-card"
     >
       <div className="flex flex-col gap-4 p-5 pb-4">
         <div className="flex flex-col gap-1 min-w-0">
@@ -148,8 +148,8 @@ function BillingOverviewHero({
             )}
           </p>
           <p
-            data-tone={curve.tone}
-            className="billing-status flex items-center gap-1.5 text-xs text-muted-foreground"
+            data-tone={curve.tone === 'calm' ? undefined : curve.tone}
+            className="billing-status tone-text flex items-center gap-1.5 text-xs text-muted-foreground"
           >
             {curve.tone !== 'calm' && <AlertTriangle aria-hidden="true" />}
             <span>{formatSpendStatusText(curve, t)}</span>
@@ -159,22 +159,26 @@ function BillingOverviewHero({
         <BillingSpendExplorer model={curve} t={t} locale={locale} />
       </div>
 
-      <dl data-slot="billing-stats-strip" className="billing-stats-strip border-t">
-        <div className="billing-stat-cell">
+      <dl data-slot="billing-stats-strip" className="grid grid-cols-2 border-t sm:grid-cols-4">
+        <div className="flex min-w-0 flex-col gap-0.5 px-4 py-3">
           <dt className="truncate text-xs text-muted-foreground">{t('Available credits')}</dt>
-          <dd className="truncate text-foreground">{formatUsdCents(cred.balancePoints)}</dd>
+          <dd className="truncate text-sm font-medium tabular-nums text-foreground">
+            {formatUsdCents(cred.balancePoints)}
+          </dd>
         </div>
-        <div className="billing-stat-cell">
+        <div className="flex min-w-0 flex-col gap-0.5 border-l px-4 py-3">
           <dt className="truncate text-xs text-muted-foreground">{t('Plan left')}</dt>
-          <dd className="truncate text-foreground">{planAmount}</dd>
+          <dd className="truncate text-sm font-medium tabular-nums text-foreground">{planAmount}</dd>
         </div>
-        <div className="billing-stat-cell">
+        <div className="flex min-w-0 flex-col gap-0.5 border-t px-4 py-3 sm:border-t-0 sm:border-l">
           <dt className="truncate text-xs text-muted-foreground">{t('Top-up credits')}</dt>
-          <dd className="truncate text-foreground">{formatUsdCents(bill.purchasedPoints)}</dd>
+          <dd className="truncate text-sm font-medium tabular-nums text-foreground">
+            {formatUsdCents(bill.purchasedPoints)}
+          </dd>
         </div>
-        <div className="billing-stat-cell">
+        <div className="flex min-w-0 flex-col gap-0.5 border-t border-l px-4 py-3 sm:border-t-0">
           <dt className="truncate text-xs text-muted-foreground">{t('Active members')}</dt>
-          <dd className="truncate text-foreground">{bill.members}</dd>
+          <dd className="truncate text-sm font-medium tabular-nums text-foreground">{bill.members}</dd>
         </div>
       </dl>
 

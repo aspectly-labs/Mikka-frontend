@@ -13,15 +13,64 @@ export type PullFilter = 'linked' | PullState
 
 function WorkStatusBadge({ state }: { state: UserWorkStatus }) {
   const label = workStatusLabels()[state]
+  const body = (
+    <>
+      <Phase state={state} />
+      <span className="sr-only">{label}</span>
+    </>
+  )
+  if (state === 'working')
+    return (
+      <span
+        data-slot="thread-status-badge"
+        data-state={state}
+        title={label}
+        className="directory-status inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-status-working/10 text-status-working"
+      >
+        {body}
+      </span>
+    )
+  if (state === 'needs_you')
+    return (
+      <span
+        data-slot="thread-status-badge"
+        data-state={state}
+        title={label}
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-status-attention/10 text-status-attention"
+      >
+        {body}
+      </span>
+    )
+  if (state === 'blocked')
+    return (
+      <span
+        data-slot="thread-status-badge"
+        data-state={state}
+        title={label}
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-diff-remove-bg text-diff-remove-fg"
+      >
+        {body}
+      </span>
+    )
+  if (state === 'done')
+    return (
+      <span
+        data-slot="thread-status-badge"
+        data-state={state}
+        title={label}
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-diff-add-bg text-diff-add-fg"
+      >
+        {body}
+      </span>
+    )
   return (
     <span
       data-slot="thread-status-badge"
       data-state={state}
       title={label}
-      className="directory-status inline-flex shrink-0 items-center justify-center rounded-md"
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
     >
-      <Phase state={state} />
-      <span className="sr-only">{label}</span>
+      {body}
     </span>
   )
 }
@@ -172,7 +221,7 @@ export function DirectoryRow({
     <div
       data-slot="directory-row"
       data-pinned={item.pinned ? 'true' : undefined}
-      className="directory-row flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap"
+      className="directory-row flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 hover:bg-muted/50 sm:flex-nowrap"
     >
       <div className="min-w-0 flex-1">
         <ThreadLink item={item} open={open} title={title}>

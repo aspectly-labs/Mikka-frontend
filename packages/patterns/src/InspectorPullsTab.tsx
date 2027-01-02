@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { i18n } from '@mikka/i18n'
+import { i18n, loadI18nNamespace } from '@mikka/i18n'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, isValidHeadSha, type Pull } from '@mikka/client'
 import { Button, Modal } from '@mikka/ui'
@@ -9,7 +9,9 @@ import { Notice, useIntentKey } from './controls'
 import { AgentBrandMark } from './ProviderMark'
 import type { PullTarget } from './PullDiffSections'
 
-const PullDetailDrawer = lazy(() => import('./PullDetailDrawer'))
+const PullDetailDrawer = lazy(() =>
+  Promise.all([import('./PullDetailDrawer'), loadI18nNamespace('thread-inspector')]).then(([m]) => m),
+)
 
 export const pullState = {
   get open() {

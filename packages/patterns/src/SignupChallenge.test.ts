@@ -1,5 +1,5 @@
-import { i18n } from '@mikka/i18n'
-import { afterEach, expect, it, vi } from 'vitest'
+import { i18n, loadI18nNamespace } from '@mikka/i18n'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import SignupChallenge from './SignupChallenge'
 
 const setSource = vi.fn()
@@ -15,6 +15,8 @@ vi.mock('react', async (load) => ({
   useRef: () => ({ current: {} }),
   useState: (initial: unknown) => [failed ? null : initial, setSource],
 }))
+
+beforeAll(() => loadI18nNamespace('auth'))
 
 afterEach(() => {
   failed = false

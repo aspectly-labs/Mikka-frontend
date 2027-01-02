@@ -6,10 +6,13 @@ import { ChevronDown, GitPullRequest } from 'lucide-react'
 import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import type { Draft } from './Composer'
 import type { OpenView } from './controls'
+import { loadI18nNamespace } from '@mikka/i18n'
 import { ForemanModelPicker, useForemanMenu } from './ModelPicker'
 
 const ComposerConnectorsPill = lazy(() =>
-  import('./ComposerConnectorsPill').then((m) => ({ default: m.ComposerConnectorsPill })),
+  Promise.all([import('./ComposerConnectorsPill'), loadI18nNamespace('settings-plugins')]).then(([m]) => ({
+    default: m.ComposerConnectorsPill,
+  })),
 )
 
 export type StartProps = {

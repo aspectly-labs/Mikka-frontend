@@ -85,43 +85,35 @@ export function buildThreadSteps(
   return []
 }
 
-function ThreadProperties({
-  item,
-  isDone,
-  statusLabel,
-  startedAt,
-}: {
-  item: InboxItem
-  isDone: boolean
-  statusLabel: string
-  startedAt?: string
-}) {
+function ThreadProperties(p: { item: InboxItem; isDone: boolean; statusLabel: string; startedAt?: string }) {
   const { t, i18n } = useTranslation('factory')
-  const source = inboxSourceLabel(item.source)
+  const source = inboxSourceLabel(p.item.source)
   return (
-    <dl className="inbox-task-props">
-      <div>
-        <dt>{t('Status')}</dt>
-        <dd>
-          {isDone && <Check aria-hidden="true" />}
-          <span className="truncate">{statusLabel}</span>
+    <dl className="inbox-task-props grid gap-0.5">
+      <div className="flex min-h-7 items-center gap-2">
+        <dt className="w-20 shrink-0 text-xs text-muted-foreground">{t('Status')}</dt>
+        <dd className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-foreground">
+          {p.isDone && <Check aria-hidden="true" />}
+          <span className="truncate">{p.statusLabel}</span>
         </dd>
       </div>
-      {item.source && (
-        <div>
-          <dt>{t('Source')}</dt>
-          <dd>
+      {p.item.source && (
+        <div className="flex min-h-7 items-center gap-2">
+          <dt className="w-20 shrink-0 text-xs text-muted-foreground">{t('Source')}</dt>
+          <dd className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-foreground">
             <span className="truncate" dir="auto" title={source}>
               {source}
             </span>
           </dd>
         </div>
       )}
-      {startedAt && (
-        <div>
-          <dt>{item.completion ? t('Action time') : t('Started')}</dt>
-          <dd>
-            <span className="truncate tabular-nums">{formatShortInboxDate(startedAt, i18n.language)}</span>
+      {p.startedAt && (
+        <div className="flex min-h-7 items-center gap-2">
+          <dt className="w-20 shrink-0 text-xs text-muted-foreground">
+            {p.item.completion ? t('Action time') : t('Started')}
+          </dt>
+          <dd className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-foreground">
+            <span className="truncate tabular-nums">{formatShortInboxDate(p.startedAt, i18n.language)}</span>
           </dd>
         </div>
       )}
@@ -129,28 +121,79 @@ function ThreadProperties({
   )
 }
 
+function ThreadStepMark({ state }: { state: FactoryStageState }) {
+  if (state === 'done')
+    return (
+      <span
+        className="inbox-step-mark relative z-10 flex size-4 shrink-0 items-center justify-center rounded-full border border-transparent bg-status-working text-primary-foreground"
+        aria-hidden="true"
+      >
+        <Check />
+      </span>
+    )
+  if (state === 'attention')
+    return (
+      <span
+        className="inbox-step-mark relative z-10 flex size-4 shrink-0 items-center justify-center rounded-full border border-status-attention bg-status-attention/15"
+        aria-hidden="true"
+      />
+    )
+  if (state === 'active')
+    return (
+      <span
+        className="inbox-step-mark relative z-10 flex size-4 shrink-0 items-center justify-center rounded-full border border-status-working bg-status-working/15"
+        aria-hidden="true"
+      />
+    )
+  return (
+    <span
+      className="inbox-step-mark relative z-10 flex size-4 shrink-0 items-center justify-center rounded-full border border-border bg-card"
+      aria-hidden="true"
+    />
+  )
+}
+
 function ThreadStepsSection({ steps }: { steps: ThreadStep[] }) {
   const { t } = useTranslation('factory')
   if (!steps.length) return null
   return (
-    <section className="inbox-task-section" aria-label={t('Steps')}>
-      <h3 className="inbox-task-label">{t('Steps')}</h3>
-      <ol data-slot="inbox-thread-steps" className="inbox-steps-tray">
-        {steps.map((step) => (
-          <li key={step.stage} className="inbox-step" data-state={step.state}>
-            <span className="inbox-step-mark" aria-hidden="true">
-              {step.state === 'done' && <Check />}
-            </span>
-            {step.stage !== 'handoff' && step.stage !== 'completed' && step.stage !== 'cancelled' && (
-              <WorkerMark role={step.stage} working={step.state === 'active'} />
-            )}
-            <span className="inbox-step-label" dir="auto" title={step.label}>
-              {step.label}
-            </span>
-            {step.state === 'waiting' && <span className="inbox-step-note">{t('Waiting')}</span>}
-            {step.state === 'attention' && <span className="inbox-step-note">{t('Needs you')}</span>}
-          </li>
-        ))}
+    <section className="flex min-w-0 flex-col gap-2" aria-label={t('Steps')}>
+      <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{t('Steps')}</h3>
+      <ol data-slot="inbox-thread-steps" className="grid grid-cols-1 rounded-xl bg-muted/50 px-2.5 py-1.5">
+        {steps.map((step) => {
+          const muted = step.state === 'done' || step.state === 'waiting' || step.state === 'cancelled'
+          const note =
+            step.state === 'waiting' ? t('Waiting') : step.state === 'attention' ? t('Needs you') : null
+          return (
+            <li
+              key={step.stage}
+              className="inbox-step relative flex min-h-7 min-w-0 items-center gap-2.5 text-xs text-foreground"
+              data-state={step.state}
+            >
+              <ThreadStepMark state={step.state} />
+              {step.stage !== 'handoff' && step.stage !== 'completed' && step.stage !== 'cancelled' && (
+                <WorkerMark role={step.stage} working={step.state === 'active'} />
+              )}
+              {muted ? (
+                <span className="min-w-0 truncate text-muted-foreground" dir="auto" title={step.label}>
+                  {step.label}
+                </span>
+              ) : (
+                <span className="min-w-0 truncate" dir="auto" title={step.label}>
+                  {step.label}
+                </span>
+              )}
+              {note && (
+                <span
+                  data-tone="attention"
+                  className="tone-badge ml-auto shrink-0 rounded-sm border px-1.5 py-0.5 text-xs font-medium"
+                >
+                  {note}
+                </span>
+              )}
+            </li>
+          )
+        })}
       </ol>
     </section>
   )
@@ -192,31 +235,26 @@ export function inboxReviewArtifacts(
   ]
 }
 
-function ThreadArtifactsSection({
-  artifacts,
-  error,
-  onRetry,
-  onOpenArtifact,
-}: {
+function ThreadArtifactsSection(p: {
   artifacts: InboxArtifact[]
   error: unknown
   onRetry: () => void
   onOpenArtifact: (art: InboxArtifact) => void
 }) {
   const { t } = useTranslation('shell')
-  if (!artifacts.length && !error) return null
+  if (!p.artifacts.length && !p.error) return null
   return (
-    <section className="inbox-task-section" aria-label={t('Artifacts')}>
-      <h3 className="inbox-task-label">
+    <section className="flex min-w-0 flex-col gap-2" aria-label={t('Artifacts')}>
+      <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <span>{t('Artifacts')}</span>
-        {artifacts.length > 0 && <span className="tabular-nums opacity-70">{artifacts.length}</span>}
+        {p.artifacts.length > 0 && <span className="tabular-nums opacity-70">{p.artifacts.length}</span>}
       </h3>
-      <Notice error={error} retry={onRetry} />
-      {artifacts.length > 0 && (
-        <div data-slot="inbox-artifact-chips" className="inbox-artifact-chips">
-          {artifacts.map((art) => (
+      <Notice error={p.error} retry={p.onRetry} />
+      {p.artifacts.length > 0 && (
+        <div data-slot="inbox-artifact-chips" className="flex flex-wrap gap-1.5">
+          {p.artifacts.map((art) => (
             <span key={art.id} className="inbox-artifact-chip">
-              <Button variant="ghost" title={art.title} onClick={() => onOpenArtifact(art)}>
+              <Button variant="ghost" title={art.title} onClick={() => p.onOpenArtifact(art)}>
                 <ArtifactFileIcon title={art.title} kind={art.kind} />
                 <span className="truncate">{middleTruncate(art.title)}</span>
               </Button>
@@ -271,10 +309,10 @@ function ThreadSummaryTab(p: {
   const showOpen = p.tab === 'open' || resolveInboxPrimaryAction(p.item, p.tab) !== 'open'
 
   return (
-    <div data-slot="inbox-thread-summary" className="inbox-task-body">
+    <div data-slot="inbox-thread-summary" className="flex min-w-0 flex-col gap-5">
       <Notice error={p.threadError} retry={p.retryThread} />
       {goal && (
-        <p className="inbox-task-goal" dir="auto">
+        <p className="line-clamp-3 text-xs leading-relaxed text-foreground" dir="auto">
           {goal}
         </p>
       )}
@@ -353,7 +391,7 @@ export function InboxThreadPanel(p: {
         }}
         onClosePanel={p.onClosePanel}
       />
-      <div className="capy-scroll inbox-panel-sheet">
+      <div className="capy-scroll min-h-0 flex-1 overflow-x-hidden rounded-t-xl border-t bg-card p-4">
         {activeArtifact ? (
           <InlineArtifactViewer
             key={JSON.stringify([
@@ -387,7 +425,11 @@ export function InboxThreadPanel(p: {
 
   if (p.inline) {
     return (
-      <aside data-slot="inbox-thread-panel" aria-label={t('Thread details')} className="inbox-thread-pane">
+      <aside
+        data-slot="inbox-thread-panel"
+        aria-label={t('Thread details')}
+        className="inbox-thread-pane flex min-h-0 min-w-0 shrink-0 flex-col border-l bg-muted/30"
+      >
         {body}
       </aside>
     )
