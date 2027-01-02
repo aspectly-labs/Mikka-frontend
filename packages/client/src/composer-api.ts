@@ -9,7 +9,11 @@ import type {
   FileMentionTarget,
   MentionSearchItem,
   MentionSearchType,
+  RepoFileMentionItem,
 } from './composer-shared'
+
+type LiveFileMentionTarget = Extract<FileMentionTarget, { kind: 'live' }>
+type RepoFileMentionTarget = Extract<FileMentionTarget, { kind: 'repo' }>
 
 const CHAT_RASTER_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
@@ -62,6 +66,18 @@ const mentionSearchResult = z.object({
       offset: z.optional(nonNegInt),
     }),
   ),
+})
+const repoFileMentionResult = z.object({
+  items: z.array(
+    z.object({
+      type: z.literal('repo_file'),
+      id: nonEmpty,
+      repositoryKey: nonEmpty,
+      repository: nonEmpty,
+      path: nonEmpty,
+    }),
+  ),
+  unavailableReason: z.optional(str),
 })
 
 const dictationResult = z.object({ text: str })
@@ -185,7 +201,7 @@ const workspacePath = (runId: string, tail: string) =>
 
 export const composerApi = {
   async workspaceFiles(
-    { runId, workspaceId, repoId }: FileMentionTarget,
+    { runId, workspaceId, repoId }: LiveFileMentionTarget,
     query: string,
     signal: AbortSignal,
   ) {
@@ -207,8 +223,29 @@ export const composerApi = {
     return result.entries.filter((entry) => entry.kind === 'file').map((entry) => entry.path)
   },
 
+  searchRepositoryFiles(
+    target: RepoFileMentionTarget,
+    query: string,
+    signal: AbortSignal,
+  ): Promise<{ items: RepoFileMentionItem[]; unavailableReason?: string }> {
+    const params = new URLSearchParams({
+      workspaceId: target.workspaceId,
+      type: 'repo_file',
+      q: query,
+      limit: '25',
+    })
+    if (target.threadId) {
+      params.set('threadId', target.threadId)
+    } else {
+      if (target.environmentId) params.set('environmentId', target.environmentId)
+      if (target.repositoryKeys?.length) params.set('repositoryKeys', target.repositoryKeys.join(','))
+      if (target.repositoryKey) params.set('repositoryKey', target.repositoryKey)
+    }
+    return rest(repoFileMentionResult, 'mentions?' + params, { signal })
+  },
+
   async createFileMention(
-    { runId, workspaceId, repoId }: FileMentionTarget,
+    { runId, workspaceId, repoId }: LiveFileMentionTarget,
     path: string,
     signal?: AbortSignal,
   ) {
@@ -233,7 +270,7 @@ export const composerApi = {
   },
 
   submitFileMentions(
-    { runId, workspaceId, repoId }: FileMentionTarget,
+    { runId, workspaceId, repoId }: LiveFileMentionTarget,
     ids: string[],
     text: string,
     requestId: string,

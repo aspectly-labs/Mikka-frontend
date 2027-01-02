@@ -17,13 +17,37 @@ export type ChatFile = {
 export type MentionSearchType = 'file' | 'thread' | 'task' | 'pr' | 'bot'
 export type StructuredMentionKind = MentionSearchType
 
-export type FileMentionTarget = { runId: string; repoId: string; workspaceId: string }
+export type ReferencedFile = {
+  repositoryKey: string
+  path: string
+}
+
+export type RepoFileMentionItem = {
+  type: 'repo_file'
+  id: string
+  repositoryKey: string
+  repository: string
+  path: string
+}
+
+export type FileMentionTarget =
+  | { kind: 'live'; runId: string; repoId: string; workspaceId: string }
+  | {
+      kind: 'repo'
+      workspaceId: string
+      threadId?: string
+      environmentId?: string
+      repositoryKeys?: string[]
+      repositoryKey?: string
+    }
 
 export type StructuredMention = {
   fileTarget?: FileMentionTarget
   kind: StructuredMentionKind
   id: string
   label: string
+  repositoryKey?: string
+  path?: string
   start: number
   end: number
 }

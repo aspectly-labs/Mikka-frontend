@@ -1,4 +1,5 @@
 import * as z from 'zod/mini'
+import type { ReferencedFile } from './composer-shared'
 import { revisions, workerSource as source, type Account, type ThreadStart } from './contracts'
 import {
   attentionKind,
@@ -195,6 +196,7 @@ export type ReplyTarget =
       attachmentDraftId?: string
       foremanModel?: ThreadStart['foremanModel'] | null
       workerModel?: ModelChoice
+      referencedFiles?: ReferencedFile[]
     }
   | { modelChoice: ModelChoice }
   | { delivery: 'queue' | 'steer' }
@@ -203,27 +205,15 @@ export type ThreadReplyArgs =
   | [text: string, key: string, expectedLatestRunId?: string, target?: ReplyTarget]
   | [nativeAnswer: NativeAnswer, key: string, expectedLatestRunId: string]
 
-export type QueueChange =
-  | {
-      issueId: string | null
-      runId: string
-      messageId: string
-      action: 'moveUp' | 'moveDown'
-      neighborToken: string
-    }
-  | {
-      issueId: string | null
-      runId: string
-      messageId: string
-      action: 'cancel' | 'sendNow'
-    }
-  | {
-      issueId: string | null
-      runId: string
-      messageId: string
-      action: 'edit'
-      text: string
-    }
+export type QueueChange = {
+  issueId: string | null
+  runId: string
+  messageId: string
+} & (
+  | { action: 'moveUp' | 'moveDown'; neighborToken: string }
+  | { action: 'cancel' | 'sendNow' }
+  | { action: 'edit'; text: string }
+)
 export const queueChangeResult = z.object({
   status: z.enum(['cancelled', 'sent', 'edited', 'moved', 'invalid', 'tooLate']),
 })
@@ -306,6 +296,7 @@ export const detail = z
       factoryTaskId: z.nullable(z.uuid()),
       factoryFlow: z.optional(factoryTurn),
       latestRunId: z.nullable(z.uuid()),
+      repositoryKey: z.nullish(z.string()),
       attempts: z.optional(z.array(z.object({ runId: z.string(), modelLabel: z.optional(z.string()) }))),
       quota: z.nullish(z.object({ paused: z.nullable(quotaPause) })),
       stopRequestedAt: z.nullish(date),

@@ -9,6 +9,7 @@ import {
   type InstalledSkill,
   type MentionSearchItem,
   type MentionSearchType,
+  type RepoFileMentionItem,
   type Schedule,
   type StructuredMentionKind,
 } from '@mikka/client'
@@ -23,6 +24,8 @@ export type ComposerTriggerChoice = {
   group?: string
   kind?: string
   keywords?: string[]
+  repositoryKey?: string
+  path?: string
 }
 
 export type ComposerSlashCapabilities = {
@@ -67,15 +70,25 @@ function encodeMentionValue(kind: StructuredMentionKind, id: string): string {
   return `${kind}:${id}`
 }
 
-export function decodeMentionChoice(choice: Pick<ComposerTriggerChoice, 'value' | 'label' | 'kind'>): {
+export function decodeMentionChoice(
+  choice: Pick<ComposerTriggerChoice, 'value' | 'label' | 'kind' | 'repositoryKey' | 'path'>,
+): {
   kind: StructuredMentionKind
   id: string
   label: string
+  repositoryKey?: string
+  path?: string
 } {
   const kind = (choice.kind as StructuredMentionKind | undefined) ?? 'bot'
   const prefix = `${kind}:`
   const id = choice.value.startsWith(prefix) ? choice.value.slice(prefix.length) : choice.value
-  return { kind, id, label: choice.label }
+  return {
+    kind,
+    id,
+    label: choice.label,
+    ...(choice.repositoryKey ? { repositoryKey: choice.repositoryKey } : {}),
+    ...(choice.path ? { path: choice.path } : {}),
+  }
 }
 
 const GROUP_LABELS = {
@@ -109,12 +122,53 @@ function mentionItemToChoice(t: Translate, item: MentionSearchItem): ComposerTri
   }
 }
 
+function appendFileChoices(
+  t: Translate,
+  threadFiles: readonly (string | RepoFileMentionItem)[] | undefined,
+  query: string,
+  multiRepo: boolean,
+  pushUnique: (choice: ComposerTriggerChoice | null) => void,
+) {
+  if (!threadFiles?.length) return
+  const showRepo =
+    multiRepo ||
+    new Set(threadFiles.map((item) => (typeof item === 'string' ? '' : item.repositoryKey)).filter(Boolean))
+      .size > 1
+  for (const entry of threadFiles) {
+    if (typeof entry === 'string') {
+      if (!matchesQuery(query, entry)) continue
+      pushUnique({
+        value: encodeMentionValue('file', entry),
+        label: entry,
+        group: groupLabel(t, 'file'),
+        description: t('Steer only'),
+        kind: 'file',
+        keywords: [entry],
+      })
+      continue
+    }
+    const qualified = `${entry.repository}/${entry.path}`
+    if (!matchesQuery(query, entry.path, entry.repository, qualified)) continue
+    pushUnique({
+      value: encodeMentionValue('file', entry.id),
+      label: entry.path,
+      description: showRepo ? entry.repository : undefined,
+      group: groupLabel(t, 'file'),
+      kind: 'file',
+      repositoryKey: entry.repositoryKey,
+      path: entry.path,
+      keywords: [entry.path, entry.repository, qualified, entry.repositoryKey],
+    })
+  }
+}
+
 export function buildMentionChoices(
   t: Translate,
   bots: readonly Bot[] | undefined,
-  threadFiles: readonly string[] | undefined,
+  threadFiles: readonly (string | RepoFileMentionItem)[] | undefined,
   remote: readonly MentionSearchItem[],
   query: string,
+  multiRepo = false,
 ): ComposerTriggerChoice[] {
   const out: ComposerTriggerChoice[] = []
   const seen = new Set<string>()
@@ -136,17 +190,7 @@ export function buildMentionChoices(
     })
   }
 
-  for (const filePath of threadFiles ?? []) {
-    if (!matchesQuery(query, filePath)) continue
-    pushUnique({
-      value: encodeMentionValue('file', filePath),
-      label: filePath,
-      group: groupLabel(t, 'file'),
-      description: t('Steer only'),
-      kind: 'file',
-      keywords: [filePath],
-    })
-  }
+  appendFileChoices(t, threadFiles, query, multiRepo, pushUnique)
 
   for (const item of remote) {
     if (item.type === 'file') continue
@@ -173,16 +217,24 @@ export function createMentionLoader({
     const { composerApi } = await loadComposerApi()
     if (signal.aborted) return []
     const [fileResult, ...remoteResults] = await Promise.allSettled([
-      fileTarget ? composerApi.workspaceFiles(fileTarget, query, signal) : Promise.resolve(undefined),
+      fileTarget?.kind === 'live'
+        ? composerApi.workspaceFiles(fileTarget, query, signal)
+        : fileTarget?.kind === 'repo'
+          ? composerApi.searchRepositoryFiles(fileTarget, query, signal).then((res) => res.items)
+          : Promise.resolve(undefined),
       ...REMOTE_MENTION_TYPES.map((type) => composerApi.searchMentions(workspaceId, type, query, signal)),
     ])
     if (signal.aborted) return []
     let lookupError: unknown
-    let files: string[] | undefined
+    let files: (string | RepoFileMentionItem)[] | undefined
     if (fileResult.status === 'fulfilled') {
       files = fileResult.value
     } else if (
-      !(fileResult.reason instanceof ApiError && WORKSPACE_FILES_UNAVAILABLE.has(fileResult.reason.code)) &&
+      !(
+        fileTarget?.kind === 'live' &&
+        fileResult.reason instanceof ApiError &&
+        WORKSPACE_FILES_UNAVAILABLE.has(fileResult.reason.code)
+      ) &&
       !isAbortError(fileResult.reason)
     ) {
       lookupError = fileResult.reason
@@ -199,7 +251,8 @@ export function createMentionLoader({
       reportedError = false
       onError?.(undefined)
     }
-    return buildMentionChoices(t, bots, files, remote, query)
+    const multiRepo = fileTarget?.kind === 'repo' && (fileTarget.repositoryKeys?.length ?? 0) > 1
+    return buildMentionChoices(t, bots, files, remote, query, multiRepo)
   }
 }
 

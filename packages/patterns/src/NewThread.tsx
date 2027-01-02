@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import { useRef } from 'react'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, type Bot, type ThreadStart } from '@mikka/client'
+import { api, type Bot, type FileMentionTarget, type ThreadStart } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
 import { Composer, submissionRejected, useComposerOnline, type Draft } from './Composer'
+import { extractReferencedFiles } from './fileMentions'
 import { useThreadPickers, type StartProps } from './NewThreadPickers'
 import { useScheduleActions } from './schedule'
 import { Notice } from './controls'
@@ -164,6 +165,7 @@ function buildThreadStartPayload({
 }): ThreadStart {
   const raw = draft.text.trim()
   const message = formatReplyPayload(raw, mentions, draft.attachments)
+  const referencedFiles = extractReferencedFiles(mentions)
   return {
     requestId: draft.submissionId ?? crypto.randomUUID(),
     expectedOwnerId: account.currentAccountId,
@@ -177,10 +179,27 @@ function buildThreadStartPayload({
       choices.supportsRepositorySelection && choices.repositoryKeys?.length
         ? choices.repositoryKeys
         : undefined,
+    referencedFiles: referencedFiles.length ? referencedFiles : undefined,
     delivery: draft.delivery,
     needsSpec: draft.needsSpec,
     foremanModel: choices.foremanModel,
     expectedUnavailableDeviceId: draft.expectedUnavailableDeviceId,
+  }
+}
+
+function resolveNewThreadFileTarget(
+  workspaceId: string,
+  stale: boolean,
+  environmentId: string | undefined,
+  choices: Pick<ReturnType<typeof useThreadPickers>, 'repositoryKey' | 'repositoryKeys'>,
+): FileMentionTarget | undefined {
+  if (stale || !environmentId || (!choices.repositoryKeys?.length && !choices.repositoryKey)) return undefined
+  return {
+    kind: 'repo',
+    workspaceId,
+    environmentId,
+    repositoryKeys: choices.repositoryKeys,
+    repositoryKey: choices.repositoryKey,
   }
 }
 
@@ -204,6 +223,7 @@ export function NewThread(props: NewThreadProps) {
     busy,
     locked,
   } = state
+  const repoFileTarget = resolveNewThreadFileTarget(account.workspace.id, stale, effectiveEnvId, choices)
   function start(extras?: { mentions?: Draft['mentions'] }) {
     if (
       startingRef.current ||
@@ -242,6 +262,7 @@ export function NewThread(props: NewThreadProps) {
           botId={botId}
           bots={props.factories}
           attachmentScope={botId && !stale ? { kind: 'foreman', id: botId } : undefined}
+          fileTarget={repoFileTarget}
           draft={draft}
           update={(patch) => change({ ...patch, foremanModel: draft.foremanModel ?? choices.foremanModel })}
           welcome={false}

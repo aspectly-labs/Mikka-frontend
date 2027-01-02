@@ -11,7 +11,7 @@ import {
   type Position,
 } from '@mikka/client'
 import type { Draft } from './Composer'
-import { sendFileMentions } from './fileMentions'
+import { sendFileMentions, validateRepoFileMentions } from './fileMentions'
 import { clearedReply } from './replyDraft'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { ACTIVE_THREAD_STATUSES, projectWorkerRuns, resolveFactoryHandoff } from './FactoryProjection'
@@ -127,20 +127,30 @@ function useThreadReplyMutation(
       current: Detail
       delivery?: 'queue' | 'steer'
     }) => {
-      const target = replyChoices(current, draft, delivery)
-      const isDirectSteer = target && 'delivery' in target && target.delivery === 'steer'
       const text = formatReplyPayload(draft.text.trim(), draft.mentions, draft.attachments)
       const files = draft.mentions?.filter((item) => item.kind === 'file')
+      let referencedFiles: ReturnType<typeof validateRepoFileMentions> | undefined
       if (files?.length) {
-        return sendFileMentions(
-          files,
-          account.workspace.id,
-          current.thread.latestRunId,
-          !!isDirectSteer && !draft.attachments?.length,
-          text,
-          requestId,
-        )
+        if (files.every((item) => item.fileTarget?.kind === 'repo')) {
+          referencedFiles = validateRepoFileMentions(files, account.workspace.id, threadId)
+        } else {
+          const steerTarget = replyChoices(current, draft, delivery)
+          const isDirectSteer = steerTarget && 'delivery' in steerTarget && steerTarget.delivery === 'steer'
+          return sendFileMentions(
+            files,
+            account.workspace.id,
+            current.thread.latestRunId,
+            !!isDirectSteer && !draft.attachments?.length,
+            text,
+            requestId,
+          )
+        }
       }
+      const target = replyChoices(current, draft, delivery, referencedFiles)
+      if (referencedFiles?.length && (!target || !('expectedTurnId' in target))) {
+        throw new ApiError(409, 'referenceBroken')
+      }
+      const isDirectSteer = target && 'delivery' in target && target.delivery === 'steer'
       return api.replyToThread(
         threadId,
         account,

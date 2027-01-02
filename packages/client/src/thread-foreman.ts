@@ -20,7 +20,8 @@ const validCursor = ({ before, turns }: { before?: string | null; turns: { id: s
 export const olderTurns = z
   .object({ threadId: z.uuid(), turns, before: turnCursor })
   .check(z.refine(validCursor))
-export const foreman = z
+const nonEmpty = z.string().check(z.trim(), z.minLength(1))
+const foremanRaw = z
   .object({
     turnId: turnCursor,
     target: z.enum(['foreman', 'worker']),
@@ -39,8 +40,20 @@ export const foreman = z
     ),
     turns,
     before: z.optional(turnCursor),
+    repositoryKeys: z.optional(z.array(nonEmpty)),
+    repositories: z.optional(z.array(z.object({ key: nonEmpty, baseBranch: z.nullish(z.string()) }))),
   })
   .check(
     z.refine(validCursor),
     z.refine(({ turnId, turns }) => (turnId === null) === (turns.length === 0)),
   )
+type ForemanOutput = Omit<z.infer<typeof foremanRaw>, 'repositories' | 'repositoryKeys'> & {
+  repositoryKeys?: string[]
+}
+export const foreman = z.pipe(
+  foremanRaw,
+  z.transform(({ repositories, repositoryKeys, ...rest }): ForemanOutput => {
+    const keys = repositoryKeys ?? repositories?.map((entry) => entry.key)
+    return keys ? { ...rest, repositoryKeys: keys } : rest
+  }),
+)

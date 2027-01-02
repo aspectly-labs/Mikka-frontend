@@ -13,7 +13,7 @@ import type {
   ThreadStart,
 } from '@mikka/client'
 import { describeError, loadComposerApi } from '@mikka/client'
-import { sameFileTarget } from './fileMentions'
+import { fileTargetKey, parseFileTargetKey, sameFileTarget } from './fileMentions'
 import { COMPOSER_MAX_LENGTH, formatReplyPayload } from './composerShared'
 import { useComposerAttachments, type AttachmentTarget, type ComposerAttachment } from './ComposerAttachments'
 import {
@@ -179,13 +179,10 @@ function useComposerTriggerLists(
     () => (workspaceId ? undefined : (bots ?? []).map((b) => ({ value: b.id, label: b.name, kind: 'bot' }))),
     [workspaceId, bots],
   )
-  const fileTarget =
+  const targetKey =
     (props.draft.mentions?.filter((item) => item.kind === 'file').length ?? 0) >= 5
-      ? undefined
-      : props.fileTarget
-  const targetRepoId = fileTarget?.repoId
-  const targetRunId = fileTarget?.runId
-  const targetWorkspaceId = fileTarget?.workspaceId
+      ? ''
+      : fileTargetKey(props.fileTarget)
   const mentionLoader = useMemo(
     () =>
       workspaceId
@@ -193,14 +190,11 @@ function useComposerTriggerLists(
             t,
             workspaceId,
             bots,
-            fileTarget:
-              targetRepoId && targetRunId && targetWorkspaceId
-                ? { repoId: targetRepoId, runId: targetRunId, workspaceId: targetWorkspaceId }
-                : undefined,
+            fileTarget: parseFileTargetKey(targetKey),
             onError: onMentionError,
           })
         : undefined,
-    [t, workspaceId, bots, targetRepoId, targetRunId, targetWorkspaceId, onMentionError],
+    [t, workspaceId, bots, targetKey, onMentionError],
   )
   return { t, slashCapabilities, actions, staticMentions, mentionLoader }
 }
@@ -271,6 +265,7 @@ function useMentionSelection(
   const broken = fileRefs.some(
     (item) =>
       !item.id ||
+      (item.fileTarget?.kind === 'repo' && (!item.repositoryKey || !item.path)) ||
       !sameFileTarget(item.fileTarget, props.fileTarget) ||
       text.slice(item.start, item.end) !== '@' + item.label,
   )
@@ -283,10 +278,18 @@ function useMentionSelection(
     const item = { ...selected, start, end: start + choice.label.length + 1 }
     if (selected.kind !== 'file') return update({ mentions: [...others, item] })
     const fileTarget = props.fileTarget
-    const pending = { ...item, id: '', fileTarget }
     setSelectionError(undefined)
+    if (fileTarget?.kind === 'repo') {
+      if (!selected.repositoryKey || !selected.path || others.filter((m) => m.kind === 'file').length >= 5) {
+        return
+      }
+      setToolError(undefined)
+      update({ mentions: [...others, { ...item, fileTarget }] })
+      return
+    }
+    const pending = { ...item, id: '', fileTarget }
     update({ mentions: [...others, pending] })
-    if (!fileTarget || !area) return
+    if (fileTarget?.kind !== 'live' || !area) return
     pendingAbort.current?.abort()
     const ctrl = new AbortController()
     pendingAbort.current = ctrl
@@ -390,7 +393,10 @@ export function useComposerController(props: ComposerProps) {
   const dispatchSubmit = (delivery?: 'queue' | 'steer') => {
     if (!ready) return
     const quick = parseQuickSlashSubmit(text, slashCapabilities)
-    if (quick && selection.fileRefs.length) return setToolError(t('Steer only'))
+    if (quick && selection.fileRefs.length) {
+      const live = selection.fileRefs.some((item) => item.fileTarget?.kind === 'live')
+      return setToolError(t(live ? 'Steer only' : 'Remove the file mention and select it again.'))
+    }
     if (quick) return executeSlashAction(quick)
     props.submit(
       {
