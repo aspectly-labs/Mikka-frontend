@@ -11639,6 +11639,80 @@ test('switching back restores unsent text only to its original workspace without
   await expect.poll(() => actions).toContain('workspace.createWorkspace')
 })
 
+test('switching through an onboarding-gated workspace restores plain drafts, wipes on sign-out, and blocks failed sends', async ({
+  page,
+}) => {
+  const { actions } = await mockWorkspace(page)
+  const unset = { place: 'inherit', harness: 'inherit', provider: null, model: null, effort: null }
+  await page.route('**/mikka/api/factory/workers*', async (route) => {
+    if (new URL(route.request().url()).searchParams.get('workspaceId') !== teamWorkspace.id)
+      return route.fallback()
+    return route.fulfill({
+      json: {
+        workers: [
+          ['triager', 'Triager', 'classifier', 'triage'],
+          ['planner', 'Planner', 'analyst', 'spec'],
+          ['implementer', 'Implementer', 'implementer', 'implement'],
+          ['reviewer', 'Reviewer', 'reviewer', 'review'],
+        ].map(([workerId, name, capabilityRole, stage]) => ({
+          id: workerId,
+          name,
+          kind: 'builtin',
+          capabilityRole,
+          stageIds: [stage],
+          enabled: true,
+          conversationMode: workerId === 'implementer' ? 'persistent' : 'isolated',
+          routing: unset,
+        })),
+      },
+    })
+  })
+  const sent: Request[] = []
+  await page.route('**/mikka/api/agents**', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    sent.push(route.request())
+    return route.abort('internetdisconnected')
+  })
+  await page.goto('/?view=home')
+  const input = page.getByLabel('消息', { exact: true })
+  const switcher = button(page, '切换工作区')
+  await input.fill('Draft before onboarding gate')
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(page.getByRole('heading', { name: '设置 Worker' })).toBeVisible()
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /测试工作区/ }).click()
+  await expect(switcher).toHaveAttribute('title', workspace.name)
+  await expect(input).toHaveValue('Draft before onboarding gate')
+  expect(sent).toHaveLength(0)
+  expect(actions.filter((action) => /startThread|replyToThread/.test(action))).toEqual([])
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(page.getByRole('heading', { name: '设置 Worker' })).toBeVisible()
+  await switcher.click()
+  await page.getByRole('menuitem', { name: '退出登录' }).click()
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+  await page.getByLabel('邮箱').fill('test@example.test')
+  await button(page, '继续').click()
+  await page.getByLabel('密码').fill(crypto.randomUUID())
+  await button(page, '登录').click()
+  await expect(page.getByRole('heading', { name: '设置 Worker' })).toBeVisible()
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /测试工作区/ }).click()
+  await expect(switcher).toHaveAttribute('title', workspace.name)
+  await expect(input).toHaveValue('')
+  await input.fill('Unsent failed turn')
+  await button(page, '发送').click()
+  await expect(page.locator('[data-slot="send-failure"]')).toBeVisible()
+  const switchesBefore = actions.filter((action) => action === 'workspace.switchWorkspace').length
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(page.getByText('请先处理当前工作区的草稿。')).toBeVisible()
+  expect(actions.filter((action) => action === 'workspace.switchWorkspace')).toHaveLength(switchesBefore)
+  expect(sent).toHaveLength(1)
+  await expect(input).toHaveValue('Unsent failed turn')
+})
+
 test('reading a long thread resumes after Back and reload until returning to the live edge', async ({
   page,
 }) => {

@@ -33,7 +33,7 @@ import {
 } from './useWorkspaceController'
 import { DesktopOffline } from './DesktopOffline'
 import {
-  canRestoreDraft,
+  nextSavedDrafts,
   useWorkspaceDrafts,
   WorkspaceSwitch,
   type Drafts,
@@ -279,12 +279,7 @@ function WorkspaceState({
     })
   }, [scope, setSaved])
   function switchWorkspace(sameAccount: boolean) {
-    if (!sameAccount) return setSaved({})
-    const next = { ...saved }
-    const keep = Object.entries(drafts).filter(([, draft]) => canRestoreDraft(draft))
-    if (keep.length) next[scope] = Object.fromEntries(keep)
-    else delete next[scope]
-    setSaved(next)
+    setSaved((previous) => nextSavedDrafts(previous, scope, drafts, sameAccount))
   }
   const scheduleActions = useScheduleActions(scope, workspace)
   const tabState = useWorkspaceTabs(scope, workspace, drafts)

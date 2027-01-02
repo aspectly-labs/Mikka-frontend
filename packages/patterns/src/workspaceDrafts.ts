@@ -6,25 +6,30 @@ import { isDraft } from './workspaceRoutes'
 export type Drafts = Record<string, Draft>
 export type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 
-function hasQuote(draft: Draft) {
-  return 'quote' in draft && !!draft.quote
-}
-
-function hasUploadOrSend(draft: Draft) {
+export function needsCurrentWorkspace(draft: Draft) {
   return !!(draft.image || draft.attachments?.length || draft.pendingStart || draft.submissionId)
 }
 
 export function assertWorkspaceSwitch(drafts: Drafts) {
-  if (Object.values(drafts).some(hasUploadOrSend)) throw new ApiError(409, 'workspaceDraftPending')
+  if (Object.values(drafts).some(needsCurrentWorkspace)) throw new ApiError(409, 'workspaceDraftPending')
 }
 
-export function needsCurrentWorkspace(draft: Draft) {
-  return hasQuote(draft) || hasUploadOrSend(draft)
-}
-
-// An intentional switch can keep a selection in the source workspace's in-memory draft.
 export function canRestoreDraft(draft: Draft) {
-  return (!!draft.text || hasQuote(draft)) && !hasUploadOrSend(draft)
+  return !!draft.text && !needsCurrentWorkspace(draft)
+}
+
+export function nextSavedDrafts(
+  previous: Record<string, Drafts>,
+  scope: string,
+  drafts: Drafts,
+  sameAccount: boolean,
+) {
+  if (!sameAccount) return {}
+  const next = { ...previous }
+  const keep = Object.entries(drafts).filter(([, draft]) => canRestoreDraft(draft))
+  if (keep.length) next[scope] = Object.fromEntries(keep)
+  else delete next[scope]
+  return next
 }
 
 export function draftTabs(drafts: Drafts) {
