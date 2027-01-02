@@ -34,10 +34,10 @@ import {
 import { DesktopOffline } from './DesktopOffline'
 import {
   nextSavedDrafts,
-  useWorkspaceDrafts,
+  useWorkspaceDraftStore,
   WorkspaceSwitch,
   type Drafts,
-  type SetDrafts,
+  type DraftStore,
 } from './workspaceDrafts'
 import { WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceRunningNowPill } from './RunningNowPill'
@@ -185,7 +185,7 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
       saved={saved}
       setSaved={setSaved}
     >
-      {(drafts, setDrafts, scheduleActions, tabState) =>
+      {(draftStore, scheduleActions, tabState) =>
         failure ??
         (slug || tabState.linkedWorkspace !== undefined ? (
           <WorkspaceLink
@@ -193,7 +193,7 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
             slug={slug}
             destination={tabState.linkedWorkspace}
             account={account}
-            drafts={drafts}
+            draftStore={draftStore}
           />
         ) : (
           <WorkerEntry scope={scope} account={account}>
@@ -202,8 +202,7 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
               account={account}
               preferences={preferences}
               signedIn={signedIn}
-              drafts={drafts}
-              setDrafts={setDrafts}
+              draftStore={draftStore}
               scheduleActions={scheduleActions}
               tabState={tabState}
             />
@@ -258,14 +257,9 @@ function WorkspaceState({
   workspace: string
   saved: Record<string, Drafts>
   setSaved: React.Dispatch<React.SetStateAction<Record<string, Drafts>>>
-  children: (
-    drafts: Drafts,
-    setDrafts: SetDrafts,
-    scheduleActions: ScheduleActions,
-    tabState: TabState,
-  ) => React.ReactNode
+  children: (draftStore: DraftStore, scheduleActions: ScheduleActions, tabState: TabState) => React.ReactNode
 }) {
-  const { drafts, setDrafts } = useWorkspaceDrafts(
+  const draftStore = useWorkspaceDraftStore(
     saved[scope],
     Object.keys(saved).some((key) => key !== scope),
   )
@@ -279,14 +273,14 @@ function WorkspaceState({
     })
   }, [scope, setSaved])
   function switchWorkspace(sameAccount: boolean) {
-    setSaved((previous) => nextSavedDrafts(previous, scope, drafts, sameAccount))
+    setSaved((previous) => nextSavedDrafts(previous, scope, draftStore.getAll(), sameAccount))
   }
   const scheduleActions = useScheduleActions(scope, workspace)
-  const tabState = useWorkspaceTabs(scope, workspace, drafts)
+  const tabState = useWorkspaceTabs(scope, workspace, draftStore)
   return (
     <WorkspaceSwitch value={switchWorkspace}>
       {tabState.workAreas.editors}
-      {children(drafts, setDrafts, scheduleActions, tabState)}
+      {children(draftStore, scheduleActions, tabState)}
     </WorkspaceSwitch>
   )
 }
@@ -296,13 +290,11 @@ function Workspace({
   account,
   preferences,
   signedIn,
-  drafts,
-  setDrafts,
+  draftStore,
   scheduleActions,
   tabState,
 }: {
-  drafts: Drafts
-  setDrafts: SetDrafts
+  draftStore: DraftStore
   scheduleActions: ScheduleActions
   tabState: TabState
   scope: string
@@ -311,7 +303,7 @@ function Workspace({
   signedIn: (user: string) => Promise<void>
 }) {
   const { t } = useTranslation('shell')
-  const ctrl = useWorkspaceController({ scope, account, preferences, drafts, setDrafts, tabState })
+  const ctrl = useWorkspaceController({ scope, account, preferences, draftStore, tabState })
   if (ctrl.modal === 'account')
     return (
       <Auth
@@ -371,7 +363,6 @@ function Workspace({
                   scope={scope}
                   account={account}
                   preferences={preferences}
-                  drafts={drafts}
                   scheduleActions={scheduleActions}
                   tabState={tabState}
                   ctrl={ctrl}

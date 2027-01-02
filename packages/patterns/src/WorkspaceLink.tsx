@@ -4,7 +4,7 @@ import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { api, type Account } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { needsCurrentWorkspace, type Drafts } from './workspaceDrafts'
+import { needsCurrentWorkspace, useDrafts, type Drafts, type DraftStore } from './workspaceDrafts'
 import { Notice } from './controls'
 import { useWorkspaceSession } from './useWorkspaceSession'
 import type { TabState } from './useWorkspaceController'
@@ -24,19 +24,22 @@ export function WorkspaceLink({
   slug,
   destination,
   account,
-  drafts,
+  draftStore,
 }: {
   slug?: string
   destination?: TabState['linkedWorkspace']
   account: Account
-  drafts: Drafts
+  draftStore: DraftStore
 }) {
+  const drafts = useDrafts(draftStore)
   const link = useQuery({
     queryKey: ['workspaceLink', account.currentAccountId, slug],
     queryFn: slug ? ({ signal }) => api.workspaceLink(slug, signal) : skipToken,
     gcTime: 0,
   })
-  const { mutate, isIdle, error } = useWorkspaceSession(useQueryClient(), drafts, { stayOnPage: !slug })
+  const { mutate, isIdle, error } = useWorkspaceSession(useQueryClient(), draftStore.getAll, {
+    stayOnPage: !slug,
+  })
   const { t } = useTranslation('shell')
   const navigate = useNavigate()
   const resolved = link.isSuccess && !link.isFetching ? link.data?.workspaceId : undefined

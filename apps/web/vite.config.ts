@@ -78,7 +78,7 @@ const CODE_SPLITTING_GROUPS = [
   },
   {
     name: 'workspace-views',
-    test: /packages\/patterns\/src\/(?:Planning|TasksPage|TaskDetailDrawer|AutomationsPage|AutomationsTable|Directory|DirectoryRow|NewThread|RenameFactory|SharedThread)\.tsx$/,
+    test: /packages\/(?:ui\/src\/command\.tsx|patterns\/src\/(?:Planning|TasksPage|TaskDetailDrawer|AutomationsPage|AutomationsTable|Directory|DirectoryRow|NewThread|RenameFactory|SharedThread|CommandPalette|commandRegistry|CreateResource|CreateWorkspaceModal|EnvironmentList)\.tsx?)$/,
     includeDependenciesRecursively: false,
   },
   {

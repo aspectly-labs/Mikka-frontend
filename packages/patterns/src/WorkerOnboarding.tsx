@@ -30,7 +30,7 @@ type Props = {
 function SetupHeader({ account }: Pick<Props, 'account'>) {
   const { t } = useTranslation('shell')
   const logoutForm = useRef<HTMLFormElement>(null)
-  const session = useWorkspaceSession(useQueryClient(), {}, { logoutForm })
+  const session = useWorkspaceSession(useQueryClient(), () => ({}), { logoutForm })
   return (
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 p-4">
       <span className="flex items-center gap-2 font-semibold">

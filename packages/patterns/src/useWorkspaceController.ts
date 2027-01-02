@@ -1,5 +1,5 @@
-import { draftTabs, isBlankDraft } from './workspaceDrafts'
-import type { Drafts, SetDrafts } from './workspaceDrafts'
+import { draftTabs, isBlankDraft, useDraftRoutingVersion } from './workspaceDrafts'
+import type { DraftStore } from './workspaceDrafts'
 import { isDraft, workspaceRoute, useTabLocations } from './workspaceRoutes'
 import { useWorkspaceData, useWorkspaceTarget } from './useWorkspaceData'
 import { factoryDirectoryFilters } from './directoryProjection'
@@ -24,7 +24,6 @@ import {
   projectWorkspaceTabs,
   resolveDefaultView,
   readStorage,
-  resolveTabLabels,
   useSidebarPreference,
   useWorkspaceShortcuts,
   validView,
@@ -40,10 +39,10 @@ import type { useScheduleActions } from './schedule'
 export type ScheduleActions = ReturnType<typeof useScheduleActions>
 type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'factoryName' | 'environment' | 'nav' | 'palette'
 
-export const SEED_DRAFT: Draft = { text: '' }
-
-export function useWorkspaceTabs(scope: string, workspace: string, drafts: Drafts) {
+export function useWorkspaceTabs(scope: string, workspace: string, draftStore: DraftStore) {
   const { t } = useTranslation('shell')
+  useDraftRoutingVersion(draftStore)
+  const drafts = draftStore.getAll()
   const [storedFactory] = useState(() => readStorage(scope + ':factory'))
   const [groups, setGroups] = useState(() => draftTabs(drafts))
   const pathname = useLocation({ select: (l) => l.pathname })
@@ -161,28 +160,11 @@ type WorkspaceControllerArgs = {
   scope: string
   account: Account
   preferences: PersonalPreferencesController
-  drafts: Drafts
-  setDrafts: SetDrafts
+  draftStore: DraftStore
   tabState: TabState
 }
 
-function createDraftEditor(setDrafts: SetDrafts) {
-  return (key: string) => (patch: Partial<Draft>, completedId?: string) => {
-    setDrafts((prev) => {
-      const current = prev[key] ?? SEED_DRAFT
-      if (completedId && current.submissionId !== completedId) return prev
-      return { ...prev, [key]: { ...current, ...patch } }
-    })
-  }
-}
-
-function useWorkspaceActions(
-  tabState: TabState,
-  drafts: Drafts,
-  setDrafts: SetDrafts,
-  close: () => void,
-  factory?: Bot,
-) {
+function useWorkspaceActions(tabState: TabState, draftStore: DraftStore, close: () => void, factory?: Bot) {
   const navigate = useNavigate()
   const router = useRouter()
   const { active } = tabState
@@ -206,17 +188,22 @@ function useWorkspaceActions(
     selection.current++
     show(view, false, 'home')
   }
-  const edit = createDraftEditor(setDrafts)
+  const edit = (key: string) => (patch: Partial<Draft>, completedId?: string) =>
+    draftStore.update(key, patch, completedId)
   const selectTab = async (view: string) => {
     selection.current++
     close()
     await tabState.visit(view)
   }
   const createThread = () => {
+    const drafts = draftStore.getAll()
     const draft = tabState.tabs.find((tab) => isBlankDraft(tab, drafts[tab], factory?.id))
     if (draft) return void selectTab(draft)
     const view = 'new:' + crypto.randomUUID()
-    edit(view)({ environmentId: factory?.environmentId ?? undefined, factoryId: factory?.id ?? null })
+    draftStore.update(view, {
+      environmentId: factory?.environmentId ?? undefined,
+      factoryId: factory?.id ?? null,
+    })
     void select(view)
   }
   const changeDraftFactory = (id: string) => {
@@ -256,11 +243,10 @@ function useWorkspaceActions(
 }
 
 export function useWorkspaceController(args: WorkspaceControllerArgs) {
-  const { scope, account, preferences, drafts, setDrafts, tabState } = args
+  const { scope, account, preferences, draftStore, tabState } = args
   const client = useQueryClient()
   const { active, tabs, recent, replace } = tabState
   const data = useWorkspaceData(scope, account, active)
-  const draft = drafts[data.chatKey] ?? SEED_DRAFT
   const activeFactoryBot = data.factories.find((bot) => bot.id === tabState.target.activeFactoryId)
   useDirectory(
     scope,
@@ -272,7 +258,6 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
   const [modal, setModal] = useState<WorkspaceModal>()
   const [threadsSearchFocusSeq, setThreadsSearchFocusSeq] = useState(0)
   const clearThreadsSearchFocus = useCallback(() => setThreadsSearchFocusSeq(0), [])
-  const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
   const [connection, connect] = useState<Connection>('connecting')
   const narrow = useMedia('(max-width: 767px)')
   const close = () => setModal(undefined)
@@ -283,11 +268,10 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
 
   const logoutForm = useRef<HTMLFormElement>(null)
   const paneCommands = useRef<PaneCommandHandlers>({})
-  const session = useWorkspaceSession(client, drafts, { close, logoutForm })
+  const session = useWorkspaceSession(client, draftStore.getAll, { close, logoutForm })
   const { menuContext, ...actionHandlers } = useWorkspaceActions(
     tabState,
-    drafts,
-    setDrafts,
+    draftStore,
     close,
     activeFactoryBot,
   )
@@ -305,10 +289,8 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
   const toggleDiffView = () => preferences.setDiffView(preferences.diffView === 'split' ? 'unified' : 'split')
   const openCreateWorkspace = () => {
     session.reset()
-    setWorkspaceIntentKey(crypto.randomUUID())
     setModal('workspace')
   }
-  const tabLabels = resolveTabLabels(tabs, drafts, data.homeFactory, data.factories, scope, client)
   const runMenu = (command: Parameters<typeof dispatchDesktopMenuCommand>[0]) =>
     dispatchDesktopMenuCommand(command, menuContext)
   const invoke = (fn?: () => void) => (fn ? (fn(), true) : false)
@@ -333,6 +315,7 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
 
   return {
     client,
+    draftStore,
     workspace: account.workspace.id,
     workspaceName: account.workspace.name,
     ...data,
@@ -352,14 +335,11 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
     close,
     threadsSearchFocusSeq,
     clearThreadsSearchFocus,
-    workspaceIntentKey,
-    setWorkspaceIntentKey,
     connection,
     narrow,
     session,
     logoutForm,
     paneCommands,
-    draft,
     copyCurrentUrl: menuContext.copyCurrentUrl,
     selectHome,
     selectFactory,
@@ -368,7 +348,6 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
     toggleDiffView,
     runMenu,
     openCreateWorkspace,
-    tabLabels,
   }
 }
 
