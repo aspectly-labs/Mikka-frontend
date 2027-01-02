@@ -2211,3 +2211,107 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
     ])
   })
 })
+
+it('opens the failed step and its recorded file after a retry without linking unbound events', async () => {
+  const { FactoryActivityTimeline } = await import('./InspectorOverviewTab')
+  const flow = makeServerFlow()
+  const at = '2026-12-28T10:00:00Z'
+  const attempt = {
+    id: 'failed',
+    runId: 'first',
+    position: 1,
+    stage: 'implement' as const,
+    role: null,
+    status: 'failed',
+    title: 'Write report',
+    createdAt: at,
+    startedAt: at,
+    endedAt: at,
+    candidateId: null,
+    revisionOf: null,
+    artifactIds: ['receipt'],
+    plan: null,
+  }
+  const gate = {
+    kind: 'factory_gate' as const,
+    id: 'gate',
+    factoryTaskId: flow.id,
+    revision: 1,
+    sourceId: 'transition',
+    stage: attempt.stage,
+    status: attempt.status,
+    attemptId: attempt.id,
+    runId: attempt.runId,
+    candidateId: null,
+    at,
+  }
+  const file = {
+    id: 'receipt',
+    kind: 'document' as const,
+    artifactId: 'report',
+    title: 'Report',
+    format: 'markdown',
+    version: 1,
+    size: 42,
+    runId: attempt.runId,
+    attemptId: attempt.id,
+    candidateId: null,
+    createdAt: at,
+    url: '/unused',
+    downloadUrl: '/unused',
+  }
+  const evidence = {
+    kind: 'evidence' as const,
+    id: 'evidence',
+    factoryTaskId: flow.id,
+    sourceId: file.id,
+    evidenceKind: file.kind,
+    artifactId: file.artifactId,
+    version: file.version,
+    title: file.title,
+    attemptId: attempt.id,
+    runId: attempt.runId,
+    candidateId: null,
+    at,
+  }
+  const activity: import('@mikka/client').FactoryActivityData = {
+    version: 1,
+    observedAt: at,
+    task: { ...flow, status: 'running', createdAt: at, startedAt: at, endedAt: null, endedAtSource: null },
+    timeline: {
+      attempts: [
+        attempt,
+        { ...attempt, id: 'retry', runId: 'second', status: 'running', position: 2, artifactIds: ['new'] },
+      ],
+      computers: [],
+      waits: [],
+    },
+    agents: [],
+    artifacts: [{ ...file, id: 'new', version: 2, attemptId: 'retry', runId: 'second' }, file],
+    events: [
+      gate,
+      evidence,
+      { ...gate, id: 'hidden', attemptId: 'missing' },
+      { ...gate, id: 'other', factoryTaskId: 'elsewhere' },
+      { ...evidence, id: 'removed', sourceId: 'missing' },
+      { ...evidence, id: 'mismatch', version: 2 },
+    ],
+  }
+  const onSelectWorker = vi.fn()
+  const onOpenWorkAreaTab = vi.fn()
+  const tree = FactoryActivityTimeline({ activity, onSelectWorker, onOpenWorkAreaTab })
+  walkTree(tree, (el) => {
+    if (typeof el.props?.onClick === 'function') el.props.onClick()
+  })
+  expect(onSelectWorker.mock.calls).toEqual([['failed']])
+  expect(onOpenWorkAreaTab.mock.calls).toEqual([
+    [
+      expect.objectContaining({
+        artifactId: 'report',
+        recorded: { title: 'Report', version: 1 },
+      }),
+    ],
+  ])
+  expect(collectText(tree)).toContain('Report · v1')
+  walkTree(FactoryActivityTimeline({ activity }), (el) => expect(el.props?.onClick).toBeUndefined())
+})
