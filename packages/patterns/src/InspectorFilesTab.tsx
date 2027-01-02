@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import { useQuery } from '@tanstack/react-query'
 import { api, type ThreadGitStatus } from '@mikka/client'
-import { FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
+import { AlertTriangle, FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
 import { ArtifactSummaryRows } from './ArtifactSummaryRows'
 import { Icon, Notice } from './controls'
 import { FileStatusBadge } from './DiffViewer'
@@ -306,20 +306,59 @@ function ThreadArtifactsSection({
   )
 }
 
-export function InspectorFilesTab({
-  scope,
-  owned,
-  latestRunId,
-  active,
-  working,
-  data: response,
-  error,
-  isPending,
-  isFetching,
-  refetch,
-  onSelectFile,
-  onSelectArtifact,
-}: {
+function ThreadFilesContent(props: {
+  data: NonNullable<Awaited<ReturnType<typeof api.threadFiles>>>
+  scoped: boolean
+  onSelectFile?: (file: WorkAreaFileEntry) => void
+}) {
+  const { t } = useTranslation('inspector')
+  const { data, scoped, onSelectFile } = props
+  const unavailable = data.unavailable ?? []
+  return (
+    <>
+      {unavailable.length > 0 && (
+        <div
+          role="status"
+          data-slot="thread-files-unavailable"
+          className="flex flex-col gap-1 rounded-lg border border-status-attention bg-card p-2 text-xs"
+        >
+          <div className="flex items-center gap-1.5 font-medium text-status-attention">
+            <AlertTriangle aria-hidden="true" />
+            <span>{t('Some repositories unavailable')}</span>
+          </div>
+          <p className="break-all text-muted-foreground">
+            {unavailable.map(formatRepositoryLabel).join(', ')}
+          </p>
+        </div>
+      )}
+      {data.files.length === 0 && unavailable.length === 0 && (
+        <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
+          {t('No changed files in this thread')}
+        </p>
+      )}
+      {data.files.length > 0 &&
+        (scoped ? (
+          <ul data-slot="thread-files-list" className="flex flex-col divide-y rounded-lg border bg-card">
+            {data.files.map(({ repositoryKey, path, status }) => (
+              <li key={(repositoryKey ?? '') + ':' + path} className="flex items-center gap-2 p-2 text-xs">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5 break-all">
+                  {repositoryKey && (
+                    <span className="text-muted-foreground">{formatRepositoryLabel(repositoryKey)}</span>
+                  )}
+                  <code>{path}</code>
+                </div>
+                <FileStatusBadge status={status} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ChangedFilesView files={data.files} onSelectFile={onSelectFile} />
+        ))}
+    </>
+  )
+}
+
+export function InspectorFilesTab(props: {
   scope: string
   owned: boolean
   latestRunId: string
@@ -333,9 +372,16 @@ export function InspectorFilesTab({
   onSelectFile?: (file: WorkAreaFileEntry) => void
   onSelectArtifact: (artifact: ArtifactListRow) => void
 }) {
+  const { scope, owned, latestRunId, active, working, data: response, error, isPending, isFetching } = props
+  const { refetch, onSelectFile, onSelectArtifact } = props
   const { t } = useTranslation('inspector')
-  const data = working && response?.source === 'report' && !response.files.length ? null : response
-  const scoped = data?.files.some((file) => file.repositoryKey !== undefined)
+  const data =
+    working && response?.source === 'report' && !response.files.length && !response.unavailable?.length
+      ? null
+      : response
+  const scoped = Boolean(
+    data?.files.some((file) => file.repositoryKey !== undefined) || data?.unavailable?.length,
+  )
   return (
     <div className="flex flex-col gap-4">
       {owned && latestRunId && data && !scoped && (
@@ -380,36 +426,7 @@ export function InspectorFilesTab({
                 {t('File list unavailable')}
               </p>
             )}
-            {!error && data && data.files.length === 0 && (
-              <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-                {t('No changed files in this thread')}
-              </p>
-            )}
-            {!error &&
-              data &&
-              data.files.length > 0 &&
-              (scoped ? (
-                <ul
-                  data-slot="thread-files-list"
-                  className="flex flex-col divide-y rounded-lg border bg-card"
-                >
-                  {data.files.map(({ repositoryKey, path, status }) => (
-                    <li key={repositoryKey + ':' + path} className="flex items-center gap-2 p-2 text-xs">
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5 break-all">
-                        {repositoryKey && (
-                          <span className="text-muted-foreground">
-                            {formatRepositoryLabel(repositoryKey)}
-                          </span>
-                        )}
-                        <code>{path}</code>
-                      </div>
-                      <FileStatusBadge status={status} />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <ChangedFilesView files={data.files} onSelectFile={onSelectFile} />
-              ))}
+            {!error && data && <ThreadFilesContent data={data} scoped={scoped} onSelectFile={onSelectFile} />}
           </>
         )}
       </section>

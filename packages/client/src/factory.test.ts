@@ -987,14 +987,20 @@ describe('Warp Factory questions', () => {
 })
 
 describe('Thread Files & Thread Machine', () => {
-  it('keeps repository identity for identical report paths', () => {
-    const files = ['org/first', 'org/second'].map((name) => ({
-      repositoryKey: 'v2/github.com/' + name,
-      path: 'README.md',
-      status: 'modified',
-      committed: false,
-    }))
-    expect(threadFilesData.parse({ source: 'report', files }).files).toEqual(files)
+  it('keeps repository identity, real statuses, and partial unavailable repos in report payloads', () => {
+    const files = [
+      { repositoryKey: 'v2/github.com/org/first', path: 'README.md', status: 'added', committed: false },
+      { repositoryKey: 'v2/github.com/org/second', path: 'README.md', status: 'deleted', committed: false },
+      { repositoryKey: 'v2/github.com/org/first', path: 'notes.txt', status: 'untracked', committed: false },
+      { repositoryKey: 'v2/github.com/org/second', path: 'moved.ts', status: 'renamed', committed: true },
+    ]
+    const unavailable = ['v2/github.com/org/third']
+    expect(threadFilesData.parse({ source: 'report', files, unavailable })).toEqual({
+      source: 'report',
+      files,
+      unavailable,
+    })
+    expect(threadFilesData.parse({ source: 'report', files }).unavailable).toBeUndefined()
   })
 
   it('parses ThreadFilesData, returns null on 404, and surfaces 503 with X-Request-Id', async () => {

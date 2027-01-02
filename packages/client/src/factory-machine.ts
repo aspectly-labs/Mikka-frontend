@@ -202,6 +202,7 @@ export type ThreadTouchedFile = Infer<typeof threadTouchedFile>
 export const threadFilesData = o({
   files: a(threadTouchedFile),
   source: en(['live', 'report']),
+  unavailable: opt(a(str)),
 })
 export type ThreadFilesData = Infer<typeof threadFilesData>
 
