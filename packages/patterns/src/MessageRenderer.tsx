@@ -8,6 +8,8 @@ import { Bubble, BubbleContent } from './ai-elements/bubble'
 import { Link } from '@tanstack/react-router'
 import {
   api,
+  connectedAssets,
+  personMessageFiles,
   type Chat,
   type Detail,
   type Message,
@@ -15,6 +17,7 @@ import {
   type ReportedDelivery,
 } from '@mikka/client'
 import { QuotePreview } from './BotQuoteDock'
+import { ConnectedAssetAction } from './ConnectedAssetAction'
 import { Notice } from './controls'
 import { LazyStructuredCard } from './lazyGenUi'
 import { MessageActions } from './MessageActions'
@@ -204,6 +207,34 @@ type MessageProps = {
   linkUrl?: string
 }
 
+function PersonText({ message, allowInteractive }: { message: string; allowInteractive: boolean }) {
+  const { files, text } = personMessageFiles(message)
+  if (!files.length) return text
+  const assets = allowInteractive && connectedAssets()
+  return (
+    <>
+      {files.map(({ name, href }, index) =>
+        !allowInteractive ? (
+          <span key={index} className="block">
+            {name}
+          </span>
+        ) : assets ? (
+          <div key={index}>
+            <ConnectedAssetAction assets={assets} path={href} kind="download">
+              <span className="whitespace-normal wrap-anywhere">{name}</span>
+            </ConnectedAssetAction>
+          </div>
+        ) : (
+          <a key={index} href={href} download className="block underline wrap-anywhere">
+            {name}
+          </a>
+        ),
+      )}
+      {text}
+    </>
+  )
+}
+
 export function MessageRenderer({
   item,
   imageScope,
@@ -242,7 +273,7 @@ export function MessageRenderer({
                       />
                     ))
                   : t('Images × {{count, number}}', { count: item.images }) + '\n')}
-              {item.text}
+              <PersonText message={item.text} allowInteractive={allowInteractive} />
               {item.pending && <small> · {t('Queued')}</small>}
             </BubbleContent>
           </Bubble>

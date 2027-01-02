@@ -23,6 +23,15 @@ export function canRestoreDraft(draft: Draft) {
   return (!!draft.text || !!draft.quote) && !hasUploadOrSend(draft)
 }
 
+export function isBlankDraft(view: string, draft: Draft | undefined, factoryId?: string) {
+  return (
+    isDraft(view) &&
+    (draft?.factoryId ?? null) === (factoryId ?? null) &&
+    !draft?.text &&
+    (!draft || !needsCurrentWorkspace(draft))
+  )
+}
+
 export function nextSavedDrafts(
   previous: Record<string, Drafts>,
   scope: string,

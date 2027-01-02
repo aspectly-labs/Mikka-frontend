@@ -464,6 +464,40 @@ describe('MessageActions', () => {
     expect(collectText(findAll(tree2, (el) => el.props?.role === 'status')[0])).toBe('Copy failed')
   })
 
+  it('downloads person attachments through the selected server and keeps site downloads native', ({
+    onTestFinished,
+  }) => {
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    const id = '44444444-4444-4444-8444-444444444444'
+    const text = `[mikka-file:${id}:Q1%20report.csv]\n\nReview`
+    const render = (allowInteractive = true) =>
+      renderRoot(() =>
+        MessageRenderer({ name: 'You', item: { from: 'person', text, tools: [] }, allowInteractive }),
+      )
+    const local = findAll(render(), (el) => el.type === 'a')
+    expect(local).toHaveLength(1)
+    expect(local[0].props).toMatchObject({ download: true, children: 'Q1 report.csv' })
+    expect(local[0].props?.href).toContain(`/chat/attachments/${id}?download`)
+
+    const openConnectedAsset = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal(Symbol.for('mikka.web.server-transport'), {
+      getSnapshot: () => ({ account: { server: 'https://other.example/mikka' }, version: 1 }),
+      openConnectedAsset,
+    })
+    const remote = render()
+    expect(findAll(remote, (el) => el.type === 'a')).toHaveLength(0)
+    const [button] = findAll(remote, (el) => el.type === 'mock-button')
+    expect(collectText(button)).toBe('Q1 report.csv')
+    callHandler(button, 'onClick')
+    expect(openConnectedAsset).toHaveBeenCalledWith(local[0].props?.href, 'download')
+
+    const shared = render(false)
+    expect(collectText(shared)).toContain('Q1 report.csv')
+    expect(findAll(shared, (el) => el.type === 'a' || el.type === 'mock-button')).toHaveLength(0)
+  })
+
   it('integrates ReasoningBlock, ToolCallGroup, and MessageActions inside MessageRenderer', () => {
     const onRetry = vi.fn()
     const tree = renderRoot(() =>

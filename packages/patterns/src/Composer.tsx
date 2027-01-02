@@ -114,6 +114,10 @@ export function Composer(props: ComposerProps) {
             image={image}
             attachments={attachments}
             onRemoveImage={() => update({ image: undefined })}
+            disabled={ctrl.readOnly}
+            onRetryAttachment={
+              !ctrl.attachmentState.changedTarget ? ctrl.attachmentState.retryAttachment : undefined
+            }
             onRemoveAttachment={ctrl.attachmentState.removeAttachment}
           />
           <PromptInputTextarea
@@ -163,7 +167,7 @@ export function Composer(props: ComposerProps) {
         working={working}
         activeReply={activeReply}
         retrySend={props.retryError ? undefined : retrySend}
-        charCount={getComposerCharCount(text.length)}
+        charCount={getComposerCharCount(ctrl.payloadLength)}
         hints={context || disabled ? undefined : hints}
       />
       {examples && !working && (

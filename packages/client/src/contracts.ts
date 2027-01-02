@@ -62,8 +62,13 @@ export type ThreadStart = {
   foremanModel?: { id: string; effort?: string }
   repositoryKey?: string
 } & (
-  | { surface?: undefined; expectedUnavailableDeviceId?: string; repositoryKeys?: string[] }
-  | { surface: 'bot'; expectedUnavailableDeviceId?: never; repositoryKeys?: never }
+  | {
+      surface?: undefined
+      expectedUnavailableDeviceId?: string
+      attachmentDraftId?: string
+      repositoryKeys?: string[]
+    }
+  | { surface: 'bot'; expectedUnavailableDeviceId?: never; attachmentDraftId?: never; repositoryKeys?: never }
 )
 
 export type ToolCall = {

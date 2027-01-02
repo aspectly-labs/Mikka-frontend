@@ -96,7 +96,7 @@ vi.mock('@mikka/ui', () => ({
   Button: (props: Record<string, unknown>) => ({ type: 'mock-button', props }),
   DropdownMenu: (props: Record<string, unknown>) => ({ type: 'mock-dropdown', props }),
   ImagePicker: (props: Record<string, unknown>) => ({ type: 'mock-file-picker', props }),
-  Input: (props: Record<string, unknown>) => ({ type: 'mock-input', props }),
+  Textarea: (props: Record<string, unknown>) => ({ type: 'mock-edit-textarea', props }),
   Kbd: (props: Record<string, unknown>) => ({ type: 'mock-kbd', props }),
   KbdGroup: (props: Record<string, unknown>) => ({ type: 'mock-kbd-group', props }),
   PromptInputTextarea: (props: Record<string, unknown>) => ({
@@ -139,7 +139,8 @@ import {
   decodeMentionChoice,
   parseQuickSlashSubmit,
 } from './composerTriggers'
-import { alternateReplyAction, formatReplyPayload, replyAction, replyChoices } from './useThreadQueue'
+import { formatReplyPayload } from './composerShared'
+import { alternateReplyAction, replyAction, replyChoices } from './threadDelivery'
 
 type El = { type: unknown; props?: Record<string, unknown> }
 
@@ -290,7 +291,7 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
     expect(alternateReplyAction(idle, 'send')).toBeUndefined()
 
     expect(
-      await formatReplyPayload(
+      formatReplyPayload(
         'Check @ENG-1',
         [{ kind: 'task', id: TASK_ID, label: 'ENG-1', start: 6, end: 12 }],
         [
@@ -305,6 +306,51 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
         ],
       ),
     ).toBe(`[mikka-file:${FILE_ID}:log.txt]\n\nCheck [[issue:${TASK_ID}]]`)
+  })
+
+  it('edits only the multiline body and keeps each queued file exactly once', () => {
+    const refs = `[mikka-file:${FILE_ID}:log.txt]\n[mikka-file:${TASK_ID}:my%20notes.md]`
+    const items: QueuedSteeringItem[] = [{ id: 'q1', text: refs + '\n\nFirst\nSecond', status: 'queued' }]
+    const onEdit = vi.fn()
+    const render = () => renderRoot(() => AgentSteeringBar({ items, onEdit, onCancel: vi.fn() }))
+    const preview = findAll(render(), (el) => el.props?.['data-slot'] === 'steering-chip-text')[0]
+    expect(collectText(render())).not.toContain('mikka-file:')
+    expect(preview.props?.title).not.toContain('mikka-file:')
+    expect(collectText(render())).toContain('First\nSecond')
+    callHandler(findAll(render(), (el) => el.props?.['aria-label'] === 'Edit queued message')[0], 'onClick')
+    const editor = () => findAll(render(), (el) => el.type === 'mock-edit-textarea')[0]
+    expect(collectText(render())).toContain('my notes.md')
+    expect(editor().props?.value).toBe('First\nSecond')
+    expect(editor().props?.maxLength).toBe(10000 - refs.length - 2)
+    callHandler(editor(), 'onChange', { currentTarget: { value: 'First\n\n  New line' } })
+    const key = { key: 'Enter', preventDefault: vi.fn() }
+    callHandler(editor(), 'onKeyDown', key)
+    callHandler(editor(), 'onKeyDown', { ...key, ctrlKey: true, nativeEvent: { isComposing: true } })
+    expect(key.preventDefault).not.toHaveBeenCalled()
+    expect(onEdit).not.toHaveBeenCalled()
+    callHandler(editor(), 'onKeyDown', { ...key, metaKey: true })
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith('q1', refs + '\n\nFirst\n\n  New line')
+  })
+
+  it.each([
+    ['Original', '  \n ', false, undefined],
+    ['Original', ' Original ', true, undefined],
+    [`[mikka-file:${FILE_ID}:a.txt]\n\n    code`, '    code', true, undefined],
+    [`[mikka-file:${FILE_ID}:a.txt]`, 'New body', true, `[mikka-file:${FILE_ID}:a.txt]\n\nNew body`],
+    [`[mikka-file:${FILE_ID}:a.txt]\n\nBody`, '  \n ', true, `[mikka-file:${FILE_ID}:a.txt]`],
+  ] as const)('saves only meaningful queue changes from %s to %s', (text, value, enabled, expected) => {
+    const items: QueuedSteeringItem[] = [{ id: 'q1', text, status: 'queued' }]
+    const onEdit = vi.fn()
+    const render = () => renderRoot(() => AgentSteeringBar({ items, onEdit, onCancel: vi.fn() }))
+    callHandler(findAll(render(), (el) => el.props?.['aria-label'] === 'Edit queued message')[0], 'onClick')
+    const editor = () => findAll(render(), (el) => el.type === 'mock-edit-textarea')[0]
+    callHandler(editor(), 'onChange', { currentTarget: { value } })
+    expect(
+      findAll(render(), (el) => el.props?.['aria-label'] === 'Save queued message')[0].props?.disabled,
+    ).toBe(!enabled)
+    callHandler(editor(), 'onKeyDown', { key: 'Enter', ctrlKey: true, preventDefault: vi.fn() })
+    if (expected) expect(onEdit).toHaveBeenCalledExactlyOnceWith('q1', expected)
+    else expect(onEdit).not.toHaveBeenCalled()
   })
 
   it('offers only server-authorized directions and keeps the queue in server order', () => {
@@ -342,7 +388,7 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
     callHandler(editBtn, 'onClick')
 
     const editingTree = renderRoot(() => AgentSteeringBar({ items, onEdit, onCancel }))
-    const input = findAll(editingTree, (el) => el.type === 'mock-input')[0]
+    const input = findAll(editingTree, (el) => el.type === 'mock-edit-textarea')[0]
     expect(input.props?.value).toBe('Check edge cases')
     callHandler(input, 'onChange', { currentTarget: { value: '  Check edge cases and docs  ' } })
 
@@ -361,12 +407,12 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
       'onClick',
     )
     const editAgain = renderRoot(() => AgentSteeringBar({ items, onEdit, onCancel }))
-    callHandler(findAll(editAgain, (el) => el.type === 'mock-input')[0], 'onKeyDown', {
+    callHandler(findAll(editAgain, (el) => el.type === 'mock-edit-textarea')[0], 'onKeyDown', {
       key: 'Escape',
       preventDefault: () => {},
     })
     const afterEsc = renderRoot(() => AgentSteeringBar({ items, onEdit, onCancel }))
-    expect(findAll(afterEsc, (el) => el.type === 'mock-input')).toHaveLength(0)
+    expect(findAll(afterEsc, (el) => el.type === 'mock-edit-textarea')).toHaveLength(0)
 
     // Transitioning to delivering automatically exits edit mode
     callHandler(
@@ -384,7 +430,7 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
         onCancel,
       }),
     )
-    expect(findAll(deliveringTree, (el) => el.type === 'mock-input')).toHaveLength(0)
+    expect(findAll(deliveringTree, (el) => el.type === 'mock-edit-textarea')).toHaveLength(0)
   })
 
   it('keeps a busy draft editable without allowing an unsupported send', () => {
@@ -757,6 +803,67 @@ describe('Drag-Drop and Clipboard Paste Attachments', () => {
     )
   })
 
+  it('keeps a failed Foreman upload bound to its draft across retry and prevents sending to a different Factory', async () => {
+    const { composerApi } = await loadComposerApi()
+    const upload = vi
+      .spyOn(composerApi, 'uploadChatAttachment')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ id: FILE_ID, name: 'report.csv', size: 3, mediaType: 'text/csv' })
+    let draft: Draft = { text: '' }
+    const render = (id = BOT_ID, disabled = false) =>
+      renderRoot(() =>
+        Composer({
+          online: true,
+          draft,
+          disabled,
+          welcome: false,
+          update: (patch) => {
+            draft = { ...draft, ...patch }
+          },
+          attachmentScope: { kind: 'foreman', id, threadId: RUN_ID },
+          submit: vi.fn(),
+        }),
+      )
+    const button = (tree: unknown, name: string) =>
+      findAll(tree, (el) => el.type === 'mock-button' && el.props?.['aria-label'] === name)[0]
+    const sendDisabled = (tree: unknown) =>
+      findAll(tree, (el) => el.type === 'mock-button' && el.props?.type === 'submit')[0].props?.disabled
+    callHandler(findAll(render(), (el) => el.type === 'mock-textarea')[0], 'onPasteFiles', [
+      new File(['abc'], 'report.csv'),
+    ])
+    await vi.waitFor(() => expect(draft.attachments?.[0]?.status).toBe('error'))
+    const failed = render()
+    expect(sendDisabled(failed)).toBe(true)
+    callHandler(button(failed, 'Retry'), 'onClick')
+    await vi.waitFor(() => expect(draft.attachments?.[0]?.status).toBe('ready'))
+    expect(upload.mock.calls[0]?.slice(0, 3)).toEqual(upload.mock.calls[1]?.slice(0, 3))
+    const file = draft.attachments![0]
+    expect(file.source).toBeUndefined()
+    expect(file.target).toMatchObject({
+      kind: 'foreman',
+      id: BOT_ID,
+      threadId: RUN_ID,
+      draftId: expect.any(String),
+    })
+    expect(sendDisabled(render())).toBe(false)
+    expect(sendDisabled(render(TASK_ID))).toBe(true)
+    file.name = '设计 #1.csv'
+    const prefix = `[mikka-file:${FILE_ID}:${encodeURIComponent(file.name)}]\n\n`
+    draft.text = 'x'.repeat(10000 - prefix.length)
+    expect(sendDisabled(render())).toBe(false)
+    draft.text += 'x'
+    const over = render()
+    expect(sendDisabled(over)).toBe(true)
+    expect(findAll(over, (el) => el.props?.['data-slot'] === 'composer-char-count')[0].props?.children).toBe(
+      '10001 / 10000',
+    )
+    file.name = 'report.csv'
+    expect(button(render(BOT_ID, true), 'Remove attachment').props?.disabled).toBe(true)
+    const current = makeDetail({ foreman: { target: 'foreman', turnId: null, model: null, turns: [] } })
+    expect(replyChoices(current, draft)).toMatchObject({ attachmentDraftId: file.target?.draftId })
+    expect(formatReplyPayload('', [], draft.attachments)).toBe(`[mikka-file:${FILE_ID}:report.csv]`)
+  })
+
   it('uploads dropped/pasted files via uploadChatAttachment, previews images, blocks send while uploading, and deletes on remove', async () => {
     const { composerApi } = await loadComposerApi()
     let resolveUpload!: (file: { id: string; name: string; mediaType: string; size: number }) => void
@@ -828,19 +935,8 @@ describe('Drag-Drop and Clipboard Paste Attachments', () => {
     )[0]
     expect(submitBtnReady.props?.disabled).toBe(false)
 
-    // Removing attachment via ComposerAttachmentChips handler revokes preview URL and calls deleteChatAttachment
-    const removeFn = vi.fn((localId: string) => {
-      const chipEl = findAll(readyTree, (el) => el.props?.onRemoveAttachment !== undefined)[0]
-      callHandler(chipEl, 'onRemoveAttachment', localId)
-    })
-    const readyChips = renderNode(
-      ComposerFileChipsList({
-        attachments: draft.attachments ?? [],
-        onRemoveAttachment: removeFn,
-      }),
-    )
     const removeBtn = findAll(
-      readyChips,
+      readyTree,
       (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Remove attachment',
     )[0]
     callHandler(removeBtn, 'onClick')
@@ -1161,14 +1257,14 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
       'onClick',
     )
     const editForm = findAll(renderBar(), (el) => el.type === 'form')[0]
-    const editInput = findAll(editForm, (el) => el.type === 'mock-input')[0]
+    const editInput = findAll(editForm, (el) => el.type === 'mock-edit-textarea')[0]
     expect(editInput.props?.maxLength).toBe(10000)
     callHandler(editInput, 'onChange', { currentTarget: { value: 'Updated draft' } })
     callHandler(findAll(renderBar(), (el) => el.type === 'form')[0], 'onSubmit', {
       preventDefault: () => {},
     })
     await vi.waitFor(() => expect(failingEdit).toHaveBeenCalledWith('q1', 'Updated draft'))
-    const stillEditing = findAll(renderBar(), (el) => el.type === 'mock-input')
+    const stillEditing = findAll(renderBar(), (el) => el.type === 'mock-edit-textarea')
     expect(stillEditing).toHaveLength(1)
     expect(stillEditing[0].props?.value).toBe('Updated draft')
   })

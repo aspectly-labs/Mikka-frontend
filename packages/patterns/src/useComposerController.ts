@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import type { LucideIcon } from 'lucide-react'
 import type {
   Bot,
-  ChatFileScope,
   Command,
   InstalledSkill,
   ModelChoice,
@@ -13,7 +12,8 @@ import type {
   Submission,
   ThreadStart,
 } from '@mikka/client'
-import { useComposerAttachments, type ComposerAttachment } from './ComposerAttachments'
+import { COMPOSER_MAX_LENGTH, formatReplyPayload } from './composerShared'
+import { useComposerAttachments, type ComposerAttachment, type AttachmentTarget } from './ComposerAttachments'
 import {
   buildSlashCommandChoices,
   createMentionLoader,
@@ -24,7 +24,7 @@ import {
 } from './composerTriggers'
 
 export const COMPOSER_WARN_LENGTH = 8000
-export const COMPOSER_MAX_LENGTH = 10000
+export { COMPOSER_MAX_LENGTH }
 export const IMAGE_ERROR = 'Choose a PNG, JPEG or WebP image up to 1 MB.'
 
 export function getComposerCharCount(length: number) {
@@ -71,7 +71,7 @@ export type ComposerProps = {
   scope?: string
   workspaceId?: string
   botId?: string
-  attachmentScope?: ChatFileScope
+  attachmentScope?: AttachmentTarget
   threadFiles?: readonly string[]
   threadCommandTarget?: { issueId: string | null; runId: string }
   commands?: Command[]
@@ -254,11 +254,8 @@ export function useComposerController(props: ComposerProps) {
     onChange: (next) => update({ attachments: next.length ? next : undefined }),
     onError: setToolError,
   })
-  const { t, slashCapabilities, actions, staticMentions, mentionLoader } = useComposerTriggerLists(
-    props,
-    readOnly,
-    lazySlash,
-  )
+  const triggers = useComposerTriggerLists(props, readOnly, lazySlash)
+  const { t, slashCapabilities } = triggers
   const moveMentions = (next: string) =>
     shiftMentions(text, next, input.current?.selectionStart ?? next.length, mentions)
   const attachSingleImage = (blob: File) => {
@@ -277,6 +274,9 @@ export function useComposerController(props: ComposerProps) {
     else if (props.allowImages) attachSingleImage(files[0])
   }
   const readyAttachments = attachments.filter((item) => item.status === 'ready' && item.fileId)
+  const submitMentions = trimMentionsForSubmit(text, mentions)
+  const inlineMentions = attachmentScope?.kind === 'bot' ? undefined : submitMentions
+  const payloadLength = formatReplyPayload(text.trim(), inlineMentions, readyAttachments).length
   const ready =
     props.online &&
     !readOnly &&
@@ -286,10 +286,11 @@ export function useComposerController(props: ComposerProps) {
     !props.sendDisabled &&
     !dictating &&
     !reading &&
+    !attachmentState.changedTarget &&
     !attachmentState.uploading &&
     !attachmentState.hasErrors &&
-    Boolean(text.trim() || readyAttachments.length) &&
-    text.length <= COMPOSER_MAX_LENGTH
+    payloadLength > 0 &&
+    payloadLength <= COMPOSER_MAX_LENGTH
   const executeSlashAction = (action: ComposerSlashAction) =>
     runComposerSlashAction(action, attachmentState.clearAll, setToolError, props)
   const dispatchSubmit = (delivery?: 'queue' | 'steer') => {
@@ -300,7 +301,7 @@ export function useComposerController(props: ComposerProps) {
       {
         image,
         attachments: readyAttachments.length ? readyAttachments : undefined,
-        mentions: trimMentionsForSubmit(text, mentions),
+        mentions: submitMentions,
       },
       delivery,
     )
@@ -323,23 +324,23 @@ export function useComposerController(props: ComposerProps) {
     })
   }
   return {
-    t,
+    ...triggers,
     input,
     readOnly,
     reading,
     dictating,
     setDictating,
     ready,
-    toolError,
+    payloadLength,
+    toolError:
+      attachmentState.changedTarget && !readOnly
+        ? t('Remove attachments to change the destination.')
+        : toolError,
     setToolError,
     slashOpened,
     setSlashOpened,
-    slashCapabilities,
     onSlashReady: setLazySlash,
     attachmentState,
-    actions,
-    staticMentions,
-    mentionLoader,
     moveMentions,
     attachSingleImage,
     handleIncomingFiles,

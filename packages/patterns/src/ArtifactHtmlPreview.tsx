@@ -1,34 +1,14 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import { useQuery } from '@tanstack/react-query'
 import { artifactWindowLink, connectedAssets, isDesktop } from '@mikka/client'
-import { Button } from '@mikka/ui'
+import { ConnectedAssetAction } from './ConnectedAssetAction'
 import { Download, ExternalLink } from 'lucide-react'
 import { safeArtifactFrameUrl } from './artifactHelpers'
 import { Notice } from './controls'
 
 type Assets = NonNullable<ReturnType<typeof connectedAssets>>
 type Action = 'download' | 'frame'
-
-function ConnectedAction({ assets, path, kind }: { assets: Assets; path: string; kind: Action }) {
-  useTranslation('inspector')
-  const [error, setError] = useState<unknown>()
-  return (
-    <>
-      <Button
-        variant="outline"
-        onClick={() => {
-          setError(null)
-          void assets.open(path, kind).catch(setError)
-        }}
-      >
-        {actionLabel(kind)}
-      </Button>
-      <Notice error={error} />
-    </>
-  )
-}
 
 function actionLabel(kind: Action) {
   return kind === 'download' ? (
@@ -45,7 +25,12 @@ function actionLabel(kind: Action) {
 }
 
 export function artifactAction(path: string, kind: Action, assets: Assets | null | undefined) {
-  if (assets) return <ConnectedAction assets={assets} path={path} kind={kind} />
+  if (assets)
+    return (
+      <ConnectedAssetAction assets={assets} path={path} kind={kind}>
+        {actionLabel(kind)}
+      </ConnectedAssetAction>
+    )
   return (
     <a
       href={path}

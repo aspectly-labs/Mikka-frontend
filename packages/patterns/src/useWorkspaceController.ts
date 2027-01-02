@@ -1,4 +1,4 @@
-import { draftTabs, needsCurrentWorkspace } from './workspaceDrafts'
+import { draftTabs, isBlankDraft } from './workspaceDrafts'
 import type { Drafts, SetDrafts } from './workspaceDrafts'
 import { isDraft, workspaceRoute, useTabLocations } from './workspaceRoutes'
 import { useWorkspaceData, useWorkspaceTarget } from './useWorkspaceData'
@@ -213,13 +213,7 @@ function useWorkspaceActions(
     await tabState.visit(view)
   }
   const createThread = () => {
-    const draft = tabState.tabs.find(
-      (tab) =>
-        isDraft(tab) &&
-        (drafts[tab]?.factoryId ?? null) === (factory?.id ?? null) &&
-        !drafts[tab]?.text &&
-        !needsCurrentWorkspace(drafts[tab] ?? SEED_DRAFT),
-    )
+    const draft = tabState.tabs.find((tab) => isBlankDraft(tab, drafts[tab], factory?.id))
     if (draft) return void selectTab(draft)
     const view = 'new:' + crypto.randomUUID()
     edit(view)({ environmentId: factory?.environmentId ?? undefined, factoryId: factory?.id ?? null })

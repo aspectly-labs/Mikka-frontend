@@ -25,10 +25,10 @@ const CODE_SPLITTING_GROUPS = [
     test: /node_modules\/(react\/|react-dom\/|scheduler\/|@ui-sdk\/react\/dist\/(?!(?:file-input|trigger-menu)\.js$))/,
     priority: 20,
   },
-  // On-demand Composer & power features (composer, mentions search, slash merger, attachments upload, dictation, thread composer).
+  // On-demand Composer & power features (composer, mentions search, slash merger, attachments upload, dictation, thread composer, queue-vs-steer bar).
   {
     name: 'composer-power',
-    test: /packages\/(?:client\/src\/composer-api\.ts|patterns\/src\/(?:ai-elements\/prompt-input|Composer(?:Toolbar|PowerLazy|Attachments|AttachmentsRuntime|Dictation|DictationRuntime)?|useComposerController|composerTriggers|WorkComposer|useThreadQueue)\.tsx?)$/,
+    test: /packages\/(?:client\/src\/composer-api\.ts|patterns\/src\/(?:ai-elements\/prompt-input|AgentSteeringBar|Composer(?:Toolbar|PowerLazy|Attachments|AttachmentsRuntime|Dictation|DictationRuntime)?|useComposerController|composerTriggers|WorkComposer|useThreadQueue)\.tsx?)$/,
     includeDependenciesRecursively: false,
     priority: 15,
   },
