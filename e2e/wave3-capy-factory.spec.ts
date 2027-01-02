@@ -3292,15 +3292,26 @@ test('Thread decision shortcuts preview a choice without sending and custom repl
   const alert = page.getByRole('alert').filter({ hasText: 'req_question_retry' })
   await expect(alert).toBeVisible()
   await expect(input).toHaveValue('Draft one')
+  const retried = page.waitForResponse(
+    (res) => res.url().includes('/factory/questions/' + pendingQuestion.questionId) && res.status() === 503,
+  )
   await alert.getByRole('button', { name: '重试' }).click()
-  await expect.poll(() => posts.length).toBe(2)
+  await retried
+  await expect(alert).toBeVisible()
+  await expect(input).toBeEnabled()
+  expect(posts).toHaveLength(2)
   expect(posts[0].key).toBeTruthy()
   expect(posts[1]).toEqual(posts[0])
   await input.fill('Draft two')
   await expect(alert).toHaveCount(0)
   await input.fill('Draft one')
+  const resent = page.waitForResponse(
+    (res) => res.url().includes('/factory/questions/' + pendingQuestion.questionId) && res.status() === 503,
+  )
   await input.press('Enter')
-  await expect.poll(() => posts.length).toBe(3)
+  await resent
+  await expect(alert).toBeVisible()
+  expect(posts).toHaveLength(3)
   expect(posts[2].key).not.toBe(posts[0].key)
   await assertAccessibleAndNoOverflow(page)
 })
