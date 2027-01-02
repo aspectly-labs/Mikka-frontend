@@ -1,3 +1,4 @@
+import { UnconfirmedMessage } from './SendFailure'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowUpDown, Check, CornerDownRight, LoaderCircle, Pencil, SendHorizontal, X } from 'lucide-react'
@@ -116,9 +117,11 @@ function SteeringChip({
       data-steering={item.steering ? '' : undefined}
       className="steering-chip flex min-w-0 items-center gap-2 rounded-lg bg-muted/50 py-1 pl-2.5 pr-1 text-xs text-foreground transition-colors hover:bg-muted/80"
     >
-      <span aria-hidden="true" className="inline-flex shrink-0 items-center text-muted-foreground">
-        <CornerDownRight aria-hidden="true" />
-      </span>
+      {item.status !== 'failed' && (
+        <span aria-hidden="true" className="inline-flex shrink-0 items-center text-muted-foreground">
+          <CornerDownRight aria-hidden="true" />
+        </span>
+      )}
       {isEditing ? (
         <SteeringEditRow
           value={editDraft}
@@ -183,7 +186,7 @@ function SteeringChip({
               </Button>
             </div>
           ) : item.status === 'failed' ? (
-            <span className="text-destructive">{t('Delivery failed')}</span>
+            <UnconfirmedMessage text={item.text} />
           ) : (
             <span className="text-muted-foreground">{t('Sending…')}</span>
           )}

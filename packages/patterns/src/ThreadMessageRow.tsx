@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Clock } from 'lucide-react'
 import { billingRefusalKey, type Detail } from '@mikka/client'
-import { Notice, type DiffView } from './controls'
+import type { DiffView } from './controls'
 import { MessageRenderer } from './MessageRenderer'
 import { RecoveryAction, type Recovery } from './RecoveryAction'
 import { inboxBlockReasonLabel } from './inboxProjection'
@@ -70,12 +70,10 @@ export function ThreadStreamStatus({
   thread,
   isEmpty,
   working,
-  error,
 }: {
   thread: Detail['thread']
   isEmpty: boolean
   working: boolean
-  error: unknown
 }) {
   const { t } = useTranslation('threads')
   const blocked = thread.issueId === null && thread.factoryFlow?.workStatus === 'blocked'
@@ -121,7 +119,6 @@ export function ThreadStreamStatus({
           {failureSummary && <p className="text-muted-foreground wrap-anywhere">{failureSummary}</p>}
         </div>
       )}
-      <Notice error={error} />
     </>
   )
 }

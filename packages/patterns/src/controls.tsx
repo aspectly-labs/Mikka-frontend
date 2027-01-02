@@ -3,19 +3,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { OpenView } from './viewNavigation'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseQueryResult } from '@tanstack/react-query'
-import {
-  api,
-  ApiError,
-  describeError,
-  isUpgradeRequired,
-  requireDesktopUpdate,
-  type Bot,
-  type Cursor,
-  type Environment,
-  type ThreadRow,
-} from '@mikka/client'
+import { api, type Bot, type Cursor, type Environment, type ThreadRow } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
-import { ChevronDown, Laptop, Moon, Sun, RefreshCw, Check, Copy } from 'lucide-react'
+import { ChevronDown, Laptop, Moon, Sun } from 'lucide-react'
+import { Notice, reloadOrUpdate } from './Notice'
 import type { ThemeMode } from './usePersonalPreferences'
 
 export {
@@ -123,64 +114,7 @@ export function Icon({ children, label, action, pressed, disabled }: IconProps) 
   )
 }
 
-export function reloadOrUpdate() {
-  const update = requireDesktopUpdate()
-  if (!update) return window.location.reload()
-  // boundary-fallback: desktop update IPC may resolve without opening the native gate or reject
-  void update.then(
-    () => {
-      if (!document.hidden) window.location.reload()
-    },
-    () => window.location.reload(),
-  )
-}
-
-export function Notice({ error, retry }: { error: unknown; retry?: () => void }) {
-  const { t } = useTranslation()
-  const [copied, setCopied] = useState(false)
-  const [copyFailed, setCopyFailed] = useState(false)
-  if (!error) return null
-  const upgrade = isUpgradeRequired(error)
-  const requestId = error instanceof ApiError ? error.requestId : ''
-  return (
-    <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
-      <span>{describeError(error)}</span>
-      {upgrade ? (
-        <Button variant="primary" onClick={reloadOrUpdate}>
-          <RefreshCw />
-          {t('Refresh page')}
-        </Button>
-      ) : (
-        retry && (
-          <Button onClick={retry}>
-            <RefreshCw />
-            {t('Retry')}
-          </Button>
-        )
-      )}
-      {requestId && (
-        <Button
-          variant="outline"
-          aria-label={copied ? t('Request ID copied') : t('Copy request ID')}
-          onClick={() => {
-            setCopyFailed(false)
-            navigator.clipboard.writeText(requestId).then(
-              () => {
-                setCopied(true)
-                setTimeout(() => setCopied(false), 1500)
-              },
-              () => setCopyFailed(true),
-            )
-          }}
-        >
-          {copied ? <Check /> : <Copy />}
-          <span className="text-xs">{copied ? t('Copied') : 'ID: ' + requestId}</span>
-        </Button>
-      )}
-      {copyFailed && <span className="text-xs">{t('Copy failed')}</span>}
-    </div>
-  )
-}
+export { Notice, reloadOrUpdate }
 
 export { linkId, linkedResource, openView, useViewLink, type OpenView } from './viewNavigation'
 

@@ -272,7 +272,7 @@ export function NewThread(props: NewThreadProps) {
         />
         {stale && <p role="status">{t('This draft’s factory changed. Choose a factory to continue.')}</p>}
         {choices.notices}
-        {!disconnected && <Notice error={state.launch.error} />}
+        {!disconnected && <Notice sendFailure error={state.launch.error} />}
         {draft.pendingStart && !busy && !disconnected && (
           <div role="status" className="flex flex-wrap items-center gap-2">
             {t('Thread creation is unconfirmed.')}

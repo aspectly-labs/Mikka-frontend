@@ -159,7 +159,7 @@ function renderBotChatNotices(
       )}
       <Notice error={retry.error} />
       <Notice error={history.error} retry={history.refetch} />
-      {(!chat.error || failed) && !retryInput && <Notice error={turn.error} />}
+      {(!chat.error || failed) && !retryInput && <Notice sendFailure error={turn.error} />}
       <Notice error={stop.error} />
     </div>
   )
