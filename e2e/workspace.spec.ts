@@ -290,6 +290,8 @@ async function mockWorkspace(
     startInTeam?: boolean
     chatEnabled?: boolean
     withExtraBot?: boolean
+    repositoryKeys?: string[]
+    configuredRepositoryKeys?: string[]
     linearEnabled?: boolean
     threadStatus?: string
     failureCategory?: string
@@ -319,7 +321,8 @@ async function mockWorkspace(
       ? {
           id: '00000000-0000-4000-8000-000000000090',
           name: '生产构建环境',
-          repositoryKeys: ['aspectly-labs/Mikka-frontend'],
+          configuredRepositoryKeys: options.configuredRepositoryKeys,
+          repositoryKeys: options.repositoryKeys ?? ['v2/github.com/aspectly-labs/mikka-frontend'],
         }
       : undefined,
     getCurrentWorkspace: () => current,
@@ -1415,7 +1418,12 @@ test('a new thread retries the same Eve request and never dispatches a task', as
 test('a new thread binds its only matching factory and sends once without asking for a mode or task', async ({
   page,
 }) => {
-  const { actions } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
+  const repositoryKeys = ['v2/github.com/team/api', 'v2/github.com/team/web']
+  const { actions } = await mockWorkspace(page, true, undefined, {
+    withExtraBot: true,
+    repositoryKeys,
+    configuredRepositoryKeys: [...repositoryKeys, 'v2/github.com/team/docs'],
+  })
   const { promise: pending, resolve: complete } = deferred()
   const starts: Request[] = []
   const dispatches: Request[] = []
@@ -1453,8 +1461,7 @@ test('a new thread binds its only matching factory and sends once without asking
   await expect(composer.getByText(/独立线程|同时创建任务/)).toHaveCount(0)
   await expect(composer.locator('[data-slot="composer-shortcut-hint"], .composer-examples')).toHaveCount(0)
   await expect(composer.getByLabel('环境', { exact: true })).toHaveCount(0)
-  await composer.getByLabel('仓库').click()
-  await page.getByRole('option', { name: 'aspectly-labs/Mikka-frontend' }).click()
+  await expect(composer.getByRole('button', { name: '仓库 · 2 个仓库' })).toBeVisible()
   const tabs = page.locator('[data-slot="workspace-tab"]')
   const draftCount = await tabs.count()
   await input.fill('  核对构建状态  ')
@@ -1482,12 +1489,175 @@ test('a new thread binds its only matching factory and sends once without asking
       botId: bot.id,
       foremanModel: { id: deepSeekModel.id },
       environmentId: '00000000-0000-4000-8000-000000000090',
-      repositoryKey: 'aspectly-labs/Mikka-frontend',
+      repositoryKeys,
     },
   ])
   expect(dispatches).toEqual([])
   expect(actions).not.toContain('issues.createTaskOnly')
   expect(actions).not.toContain('issues.getDispatchedTaskReceipt')
+})
+
+test('new chat narrows the Factory repositories by keyboard and requires a primary for a PR', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const repositoryKeys = ['v2/github.com/team/api', 'v2/github.com/team/web']
+  await mockWorkspace(page, true, undefined, {
+    withExtraBot: true,
+    repositoryKeys: [repositoryKeys[0]],
+    configuredRepositoryKeys: repositoryKeys,
+  })
+  await page.goto('/?view=new')
+  const composer = page.locator('[data-slot="composer"]')
+  await composer.getByLabel('消息', { exact: true }).fill('同步接口')
+  const trigger = composer.getByRole('button', { name: /^仓库 · / })
+  await expect(trigger).toHaveText('team/api')
+  await trigger.press('Enter')
+  const api = page.getByRole('menuitemcheckbox', { name: 'team/api', exact: true })
+  const web = page.getByRole('menuitemcheckbox', { name: 'team/web', exact: true })
+  await expect(api).toBeChecked()
+  await expect(web).not.toBeChecked()
+  await web.press('Space')
+  await expect(web).toBeChecked()
+  await api.press('Space')
+  await expect(trigger).toHaveText('team/web')
+  await expect(web).toBeDisabled()
+  await api.press('Space')
+  await expect(trigger).toHaveText('2 个仓库')
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await composer.getByLabel('交付方式').click()
+  await page.getByRole('option', { name: '创建 PR', exact: true }).click()
+  await expect(button(page, '发送')).toBeDisabled()
+  await expect(page.getByText('请选择主仓库。')).toBeVisible()
+  await trigger.click()
+  await page.getByRole('menuitem', { name: '主仓库', exact: true }).press('ArrowRight')
+  await page.getByRole('menuitemradio', { name: 'team/web', exact: true }).click()
+  await expect(button(page, '发送')).toBeEnabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  const start = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/mikka/api/rpc') && request.postDataJSON().action === 'agents.startThread',
+  )
+  await button(page, '发送').click()
+  expect((await start).postDataJSON().args[0]).toMatchObject({
+    repositoryKeys,
+    repositoryKey: repositoryKeys[1],
+    delivery: 'pull_request',
+  })
+})
+
+test('new chat leaves a demand-only repository out until selected and allows clearing it', async ({
+  page,
+}) => {
+  await mockWorkspace(page, true, undefined, {
+    withExtraBot: true,
+    repositoryKeys: [],
+    configuredRepositoryKeys: ['v2/github.com/team/docs'],
+  })
+  await page.goto('/?view=new')
+  const composer = page.locator('[data-slot="composer"]')
+  await composer.getByLabel('消息', { exact: true }).fill('核对说明')
+  const trigger = composer.getByRole('button', { name: /^仓库 · / })
+  await expect(trigger).toHaveText('0 个仓库')
+  await trigger.click()
+  const docs = page.getByRole('menuitemcheckbox', { name: 'team/docs', exact: true })
+  await docs.click()
+  await expect(trigger).toHaveText('team/docs')
+  await docs.click()
+  await expect(trigger).toHaveText('0 个仓库')
+  await page.keyboard.press('Escape')
+  const start = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/mikka/api/rpc') && request.postDataJSON().action === 'agents.startThread',
+  )
+  await button(page, '发送').click()
+  const input = (await start).postDataJSON().args[0]
+  expect(input).not.toHaveProperty('repositoryKeys')
+  expect(input).not.toHaveProperty('repositoryKey')
+})
+
+test('switching factory resets narrowed multi-repo selection and primary repository cleanly', async ({
+  page,
+}) => {
+  const repositoryKeys = ['v2/github.com/team/api', 'v2/github.com/team/web']
+  const firstEnvId = '00000000-0000-4000-8000-000000000090'
+  const secondEnvId = '00000000-0000-4000-8000-000000000099'
+  const secondBotId = '00000000-0000-4000-8000-000000000077'
+  const secondRepo = 'v2/github.com/team/mobile'
+  await mockWorkspace(page, true, undefined, {
+    withExtraBot: true,
+    repositoryKeys: [repositoryKeys[0]],
+    configuredRepositoryKeys: repositoryKeys,
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === 'bots.listBotEnvironments')
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result: {
+            environments: [
+              {
+                id: firstEnvId,
+                name: '生产构建环境',
+                repositoryKeys: [repositoryKeys[0]],
+                configuredRepositoryKeys: repositoryKeys,
+              },
+              {
+                id: secondEnvId,
+                name: '预发构建环境',
+                repositoryKeys: [secondRepo],
+                configuredRepositoryKeys: [secondRepo],
+              },
+            ],
+          },
+        },
+      })
+    if (action !== 'bots.listBotsForWorkspace') return route.fallback()
+    return route.fulfill({
+      json: {
+        version: 1,
+        ok: true,
+        result: [
+          { ...bot, environmentId: firstEnvId },
+          {
+            ...bot,
+            id: secondBotId,
+            name: '发布检查 Bot',
+            factoryName: '发布检查 Bot',
+            environmentId: secondEnvId,
+            coordinator: false,
+          },
+        ],
+      },
+    })
+  })
+  await page.goto('/?view=new')
+  const composer = page.locator('[data-slot="composer"]')
+  await composer.getByLabel('消息', { exact: true }).fill('切换工厂检查')
+  const trigger = composer.getByRole('button', { name: /^仓库 · / })
+  await trigger.click()
+  await page.getByRole('menuitemcheckbox', { name: 'team/web', exact: true }).click()
+  await page.getByRole('menuitem', { name: '主仓库', exact: true }).press('ArrowRight')
+  await page.getByRole('menuitemradio', { name: 'team/web', exact: true }).click()
+  await expect(trigger).toHaveText('2 个仓库')
+  await composer.getByRole('combobox', { name: '选择工厂', exact: true }).click()
+  await page.getByRole('option', { name: '发布检查 Bot', exact: true }).click()
+  await expect(composer.getByRole('combobox', { name: '仓库', exact: true })).toHaveText('team/mobile')
+  const start = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/mikka/api/rpc') && request.postDataJSON().action === 'agents.startThread',
+  )
+  await button(page, '发送').click()
+  const input = (await start).postDataJSON().args[0]
+  expect(input).toMatchObject({
+    botId: secondBotId,
+    environmentId: secondEnvId,
+    repositoryKeys: [secondRepo],
+  })
+  expect(input).not.toHaveProperty('repositoryKey')
 })
 
 test('the task directory has no secondary launch UI and cannot dispatch as the default Bot', async ({
@@ -1526,7 +1696,10 @@ for (const [label, delivery, needsSpec] of [
       (needsSpec ? ' after approval' : '') +
       ' in place and reuses a single request after disconnect',
     async ({ page }) => {
-      const { actions } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
+      const { actions } = await mockWorkspace(page, true, undefined, {
+        withExtraBot: true,
+        configuredRepositoryKeys: ['v2/github.com/aspectly-labs/mikka-frontend'],
+      })
       const environmentId = '00000000-0000-4000-8000-000000000090'
       const launches: Request[] = []
       const additional = '00000000-0000-4000-8000-000000000091'
@@ -1584,7 +1757,7 @@ for (const [label, delivery, needsSpec] of [
       await expect(page.getByText('请选择这项任务使用的仓库。')).toBeVisible()
       await expect(button(page, '发送')).toBeDisabled()
       await composer.getByRole('combobox', { name: '仓库', exact: true }).click()
-      await page.getByRole('option', { name: 'aspectly-labs/Mikka-frontend' }).click()
+      await page.getByRole('option', { name: 'aspectly-labs/mikka-frontend' }).click()
       const draft = page.url()
       await button(page, '发送').click()
       const failure = composer.locator('[data-slot="send-failure"]')
@@ -1607,7 +1780,8 @@ for (const [label, delivery, needsSpec] of [
         botId: additional,
         ...(delivery ? { delivery } : {}),
         ...(needsSpec ? { needsSpec: true } : {}),
-        repositoryKey: 'aspectly-labs/Mikka-frontend',
+        repositoryKey: 'v2/github.com/aspectly-labs/mikka-frontend',
+        repositoryKeys: ['v2/github.com/aspectly-labs/mikka-frontend'],
       })
       await page.goBack()
       await expect(page).toHaveURL(new RegExp('view=bot%3A' + additional))
