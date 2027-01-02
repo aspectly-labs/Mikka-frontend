@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useNavigate, useLocation, useMatches, useRouter } from '@tanstack/react-router'
 import { Auth, BrowserLogin, LOADING_FALLBACK } from './AuthControls'
@@ -20,7 +20,7 @@ import { SplitView } from '@mikka/ui'
 import { SendKeyContext } from './usePersonalPreferences'
 import { Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
 import { WorkspaceScreen } from './WorkspaceScreen'
-import { WorkerSetup } from './WorkerSetup'
+import { FactoryAssignmentNotice, roles, useWorkspaceWorkers, workerSetupStatus } from './WorkerSetup'
 import { isWorkAreaAccessDenied } from './workAreaModel'
 import { FactoryIconRail } from './FactoryIconRail'
 import { NavigationSidebar } from './NavigationSidebar'
@@ -37,6 +37,8 @@ import { DesktopOffline } from './DesktopOffline'
 import { WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceRunningNowPill } from './RunningNowPill'
 import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
+
+const Onboarding = lazy(() => import('./WorkerOnboarding'))
 
 type SessionProps = { enterScope(scope: string, signal: AbortSignal): Promise<void> }
 
@@ -179,19 +181,53 @@ function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: b
             drafts={drafts}
           />
         ) : (
-          <Workspace
-            scope={scope}
-            account={account}
-            preferences={preferences}
-            signedIn={signedIn}
-            drafts={drafts}
-            setDrafts={setDrafts}
-            scheduleActions={scheduleActions}
-            tabState={tabState}
-          />
+          <WorkerEntry scope={scope} account={account}>
+            <Workspace
+              scope={scope}
+              account={account}
+              preferences={preferences}
+              signedIn={signedIn}
+              drafts={drafts}
+              setDrafts={setDrafts}
+              scheduleActions={scheduleActions}
+              tabState={tabState}
+            />
+          </WorkerEntry>
         ))
       }
     </WorkspaceState>
+  )
+}
+
+// Factory-specific overrides do not configure the three personal defaults.
+// Admission lasts only for this signed-in workspace. A background refresh
+// after admission must not unmount a live conversation.
+function WorkerEntry({ scope, account, children }: { scope: string; account: Account; children: ReactNode }) {
+  const [entered, enter] = useState(false)
+  const query = useWorkspaceWorkers(scope, account.workspace.id, !entered)
+  const workers = query.data?.workers ?? []
+  const complete = roles.every(({ id, role }) =>
+    workers.some((w) => w.kind === 'builtin' && w.id === id && w.capabilityRole === role && w.enabled),
+  )
+  const status = workerSetupStatus(workers)
+  const ready = query.isSuccess && complete && !status.pending.length && !status.reviewConflict
+  useEffect(() => {
+    if (ready && !query.isFetching) enter(true)
+  }, [ready, query.isFetching])
+  if (entered) return children
+  if (query.isPending || ready) return LOADING_FALLBACK
+  return (
+    <Suspense fallback={LOADING_FALLBACK}>
+      <Onboarding
+        scope={scope}
+        account={account}
+        workers={workers}
+        status={status}
+        error={query.error}
+        incomplete={!complete}
+        retry={() => void query.refetch()}
+      />
+    </Suspense>
   )
 }
 
@@ -284,11 +320,11 @@ function Workspace({
         >
           <main className="flex h-full min-w-0 flex-col text-foreground">
             <WorkspaceHeader scope={scope} ctrl={ctrl} trailing={runningNow} />
-            {!ctrl.factoryResolving && !ctrl.threadId && !tabState.resource && ctrl.active !== 'settings' && (
-              <WorkerSetup
-                factoryId={ctrl.activeFactoryBot?.id}
+            {ctrl.active === 'factory' && !ctrl.factoryResolving && ctrl.activeFactoryBot && (
+              <FactoryAssignmentNotice
                 scope={scope}
                 workspaceId={ctrl.workspace}
+                factoryId={ctrl.activeFactoryBot.id}
                 open={(id) => ctrl.openSettingsSection('workers', id)}
               />
             )}

@@ -69,7 +69,7 @@ function useEditAutomationState(
     workspace,
     environments,
     item?.definition.environmentId,
-    currentEvents,
+    item?.code_review ? [] : currentEvents,
   )
   if (!item || !baseTriggers) return { detail, item: null }
   const def = item.definition
@@ -78,6 +78,7 @@ function useEditAutomationState(
   const isOwner = item.owner_id === account.currentAccountId
   const editable =
     isOwner &&
+    !item.code_review &&
     !(delegated && def.notify?.slack.postAsRunner) &&
     !item.deleted &&
     (item.status === 'active' || item.status === 'paused')
@@ -174,7 +175,7 @@ function EditHeroHeader(p: {
   const { s, tab, busy } = p
   const { item } = s
   const active = item.status === 'active'
-  const canToggle = s.isOwner && (active || item.status === 'paused')
+  const canToggle = s.isOwner && !item.code_review && (active || item.status === 'paused')
   const boundBot =
     s.isDispatch && item.definition.task?.botId
       ? p.bots.find((b) => b.id === item.definition.task?.botId)
@@ -247,9 +248,9 @@ function EditHeroHeader(p: {
           bots={p.bots}
           environments={p.environments}
           bot={boundBot}
-          environmentId={item.definition.environmentId}
+          environmentId={item.definition.environmentId ?? boundBot?.environmentId ?? undefined}
           isDispatch={s.isDispatch}
-          hasExternal={s.hasExternal}
+          triggers={s.current.triggers}
           eachRun={s.current.advanced.eachRun}
           hasSingleThread={Boolean(item.definition.singleThreadId)}
           item={item}
@@ -268,6 +269,7 @@ function EditHeroHeader(p: {
 function EditConfigBody(p: { scope: string; workspace: string; s: EditState; busy: boolean }) {
   const { t } = useTranslation('planning')
   const { s, busy } = p
+  if (s.item.code_review) return null
   return (
     <>
       <AutomationTriggerSection
@@ -278,7 +280,7 @@ function EditConfigBody(p: { scope: string; workspace: string; s: EditState; bus
         timezone={s.item.definition.timezone}
         draft={s.current.triggers}
         disabled={!s.configEditable || busy}
-        canManageKey={s.configEditable}
+        canManageKey={s.configEditable && !s.dirty && !busy}
         allowExternalTriggers={s.isDispatch}
         onChange={(triggers) => s.patch({ triggers })}
       />
@@ -382,8 +384,8 @@ export function AutomationEditorEdit(p: {
       <AutomationEditHeaderBar
         title={item.definition.title}
         pinned={Boolean(item.pinned)}
-        canRun={s.isOwner && item.status === 'active'}
-        canDelete={s.isOwner && !item.deleted}
+        canRun={s.isOwner && !item.code_review && !s.dirty && item.status === 'active'}
+        canDelete={s.isOwner && !item.code_review && !item.deleted}
         canSave={s.canSave}
         showSave={s.editable && tab === 'config'}
         busy={busy}

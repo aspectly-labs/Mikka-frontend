@@ -119,8 +119,10 @@ export function foremanSelection(data?: Models, choice?: Choice, expectedUnavail
         ? effort
         : undefined,
   }
+  const canPick = (option: Option) => !blocked(option) && (selected?.id !== option.id || !blocked(selected))
   return {
     options,
+    canPick,
     selected,
     device,
     unavailableDeviceId,

@@ -33,6 +33,7 @@ const STATE_DONE_ID = '00000000-0000-4000-8000-000000000034'
 const TASK_1_ID = '00000000-0000-4000-8000-000000000041'
 const TASK_2_ID = '00000000-0000-4000-8000-000000000042'
 const TASK_3_ID = '00000000-0000-4000-8000-000000000043'
+const TASK_4_ID = '00000000-0000-4000-8000-000000000044'
 
 const FACTORY_TASK_ID = '00000000-0000-4000-8000-000000000051'
 const ATTEMPT_ID = '00000000-0000-4000-8000-000000000052'
@@ -346,6 +347,18 @@ async function mockWave4Workspace(
       content: '统一运行历史状态徽章与时长格式。',
       metadata: { assignee: BOT, delegate: null },
     },
+    {
+      id: TASK_4_ID,
+      title: '每日回归巡检报告',
+      status: 'todo',
+      stateId: STATE_TODO_ID,
+      issuedIdentifier: 'DEV-44',
+      priority: 'high',
+      revision: 1,
+      canSteer: true,
+      content: '运行全量前端验证并汇总结果',
+      metadata: { assignee: BOT, delegate: null },
+    },
   ]
 
   // Automations L2/L3 mutable state (includes real backend fields to verify zero data loss on updateAutomation)
@@ -429,7 +442,7 @@ async function mockWave4Workspace(
         attempts: 1,
         error: null,
         result: {
-          id: TASK_1_ID,
+          id: TASK_4_ID,
           title: '每日回归巡检报告',
           identifier: 'DEV-44',
           status: 'todo',
@@ -1516,7 +1529,7 @@ test('Wave 4 Test 2: Tasks L2 search/filters + TaskDetail L3 drawer (Warp Factor
   await page.goto('/?view=tasks')
 
   const tasksPage = page.locator('[data-slot="tasks-page"]')
-  await expect(tasksPage.locator('[data-slot="task-row"]')).toHaveCount(3)
+  await expect(tasksPage.locator('[data-slot="task-row"]')).toHaveCount(4)
 
   // Search filter + filtered empty + 清除筛选
   const searchInput = tasksPage.getByRole('searchbox', { name: '搜索任务' })
@@ -1527,7 +1540,7 @@ test('Wave 4 Test 2: Tasks L2 search/filters + TaskDetail L3 drawer (Warp Factor
   await searchInput.fill('完全不存在的关键词')
   await expect(tasksPage.locator('[data-slot="tasks-empty"]')).toBeVisible()
   await tasksPage.getByRole('button', { name: '清除筛选', exact: true }).click()
-  await expect(tasksPage.locator('[data-slot="task-row"]')).toHaveCount(3)
+  await expect(tasksPage.locator('[data-slot="task-row"]')).toHaveCount(4)
 
   // Fail-closed canSteer=false check on DEV-43 (编辑 button and mutable pickers must NOT render)
   await tasksPage.getByRole('button', { name: /DEV-43\s*整理自动化执行历史文案/ }).click()
@@ -1789,12 +1802,24 @@ test('Wave 4 Test 3: Automations grouped table + switch toggle + full-canvas det
   const historySection = detail.locator('[data-slot="automation-history"]')
   const historyItems = historySection.locator('[data-slot="automation-history-item"]')
   await expect(historyItems).toHaveCount(2)
-  await expect(historyItems.first()).toContainText('DEV-44 · 每日回归巡检报告')
+  const taskLink = historyItems
+    .first()
+    .getByRole('button', { name: 'DEV-44 · 每日回归巡检报告', exact: true })
   await expect(historyItems.first()).toContainText('已派发')
-  await expect(historyItems.first().getByRole('button')).toHaveCount(0)
+  await expect(historyItems.nth(1).getByRole('button')).toHaveCount(0)
   await expect(historyItems.nth(1)).toContainText('尝试 2 次')
   await expect(historyItems.nth(1)).toContainText('沙箱构建超时，请检查依赖缓存')
   await expect(historySection).not.toContainText(/\b(?:AM|PM)\b/)
+
+  await taskLink.click()
+  await expect(page).toHaveURL('/?view=tasks&factory=' + BOT.id + '&issue=' + TASK_4_ID)
+  const task = page.getByRole('dialog').locator('[data-slot="task-detail"]')
+  await expect(task.getByText('DEV-44', { exact: true })).toBeVisible()
+  await expect(task.getByText('每日回归巡检报告', { exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL('/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_1_ID)
+  await detail.getByText('运行历史', { exact: true }).click()
+  await expect(taskLink).toBeVisible()
 
   // Return to Configuration tab
   await detail.getByText('配置', { exact: true }).click()

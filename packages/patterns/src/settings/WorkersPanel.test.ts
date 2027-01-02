@@ -64,7 +64,12 @@ import { ConfirmActionModal, Notice } from '../controls'
 import { useWorkerRouting } from './WorkerRoutingFields'
 import { WorkersPanel } from './WorkersPanel'
 import { useDispatchDefaults } from './DispatchProfile'
-import { workerSetupStatus, WorkerSetupBanner, workerSetupFailure } from '../WorkerSetup'
+import {
+  FactoryAssignmentNotice,
+  workerSetupStatus,
+  WorkerSetupBanner,
+  workerSetupFailure,
+} from '../WorkerSetup'
 import { buildWorkerPayload, initialWorkerDraft, WorkerEditorPanel } from './WorkerEditorPanel'
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111'
@@ -717,6 +722,26 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
       },
       'edit-mark',
     )
+  })
+
+  it('offers a workers retry in the active Factory when refreshing cached assignments fails', () => {
+    const error = new ApiError(503, 'service_unavailable', 'req-w-1')
+    const refetch = vi.fn()
+    queryResults.set('factoryWorkers', {
+      ...queryResults.get('factoryWorkers'),
+      isError: true,
+      error,
+      refetch,
+    })
+    queryResults.set('botDetail', { isSuccess: true, data: {} })
+    const notice = FactoryAssignmentNotice({
+      scope: 's1',
+      workspaceId: WORKSPACE_ID,
+      factoryId: CUSTOM_ID,
+      open: vi.fn(),
+    })
+    expect(notice.type).toBe(Notice)
+    expect(notice.props).toMatchObject({ error, retry: refetch })
   })
 
   it('renders Notice with retry on API error instead of fake empty worker list', () => {
