@@ -109,6 +109,12 @@ export function isContractMismatch(error: unknown) {
   return error instanceof z.core.$ZodError
 }
 
+export function errorCodeMessage(code: string) {
+  return Object.hasOwn(ERROR_MESSAGES, code)
+    ? i18n.t(ERROR_MESSAGES[code as keyof typeof ERROR_MESSAGES])
+    : undefined
+}
+
 export function describeError(error: unknown) {
   if (isUpgradeRequired(error)) return i18n.t('Refresh the page to update Mikka.')
   if (error instanceof ApiError) {
@@ -125,10 +131,10 @@ export function describeError(error: unknown) {
     if (error.code === 'inviteExpired') return i18n.t('This invitation has expired.', { ns: 'auth' })
     if (error.code === 'billingOverageCapRequired')
       return i18n.t('Enter a monthly overage cap above $0.', { ns: 'settings' })
-    if (error.code === 'governance_denied' && error.detail && Object.hasOwn(ERROR_MESSAGES, error.detail))
-      return i18n.t(ERROR_MESSAGES[error.detail as keyof typeof ERROR_MESSAGES])
-    if (error.code && Object.hasOwn(ERROR_MESSAGES, error.code))
-      return i18n.t(ERROR_MESSAGES[error.code as keyof typeof ERROR_MESSAGES])
+    const detail =
+      error.code === 'governance_denied' && error.detail ? errorCodeMessage(error.detail) : undefined
+    const message = detail ?? (error.code && errorCodeMessage(error.code))
+    if (message) return message
     if (error.code === 'workspaceOperationFailed' && error.serverMessage) return error.serverMessage
     if (error.status === 401) return i18n.t('Your session expired. Sign in again.')
     if (error.status === 403 && error.code === 'governance_denied')

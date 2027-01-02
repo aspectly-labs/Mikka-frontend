@@ -293,7 +293,7 @@ export function buildSlashCommandChoices(
   }
 
   for (const schedule of automations ?? []) {
-    if (schedule.deleted || schedule.status === 'cancelled') continue
+    if (schedule.code_review || schedule.deleted || schedule.status === 'cancelled') continue
     const title = schedule.definition.title.trim()
     if (!title) continue
     out.push({
