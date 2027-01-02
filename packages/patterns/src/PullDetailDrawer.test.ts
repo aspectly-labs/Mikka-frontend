@@ -642,6 +642,7 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
       makePullDetail({ repo: 'other/repo', url: 'https://github.com/other/repo/pull/42' }),
       makePullDetail({ number: 43, url: 'https://github.com/aspectly-labs/Mikka/pull/43' }),
       makePullDetail({ headSha: 'c'.repeat(40) }),
+      makePullDetail({ baseSha: 'd'.repeat(40) }),
     ]
     const fetchFiles = vi.spyOn(api, 'pullFiles').mockResolvedValue({
       repository: 'other/repo',
@@ -658,7 +659,7 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
       PullDiffSection({ scope: 's', detail, active: true })
       queries.at(-1)?.queryFn?.({ signal })
     }
-    expect(new Set(queries.map((q) => JSON.stringify(q.queryKey))).size).toBe(4)
+    expect(new Set(queries.map((q) => JSON.stringify(q.queryKey))).size).toBe(5)
     expect(fetchFiles.mock.calls).toEqual(details.map((detail) => [detail.repo, detail.number, signal]))
     PullDiffSection({ scope: 's', detail: makePullDetail(), active: false })
     expect(queries.at(-1)?.enabled).toBe(false)
@@ -667,7 +668,8 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
   })
 
   it('keeps partial PR files and suppresses stale patches on revision changes and errors', () => {
-    const detail = makePullDetail()
+    const BASE_SHA = 'e'.repeat(40)
+    const detail = makePullDetail({ baseSha: BASE_SHA })
     const readyFile: ChangedFile = {
       path: 'packages/patterns/src/PullDetailDrawer.tsx',
       status: 'modified',
@@ -682,7 +684,7 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
     }
     const data = {
       head: { sha: SHA },
-      base: { ref: 'main' },
+      base: { ref: 'main', sha: BASE_SHA },
       moreFiles: true,
       patchUnavailable: 1,
       changes: { files: [readyFile, { ...readyFile, path: 'large.csv', binary: true, blocks: [] }] },
@@ -706,7 +708,12 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
     const stale = render({ data: { ...data, head: { sha: 'b'.repeat(40) } } })
     expect(stale('diff-viewer')).toBeUndefined()
     expect(stale('pull-diff-stale')).toBeDefined()
-    expect(render({ data: { ...data, base: { ref: 'release' } } })('pull-diff-stale')).toBeDefined()
+    expect(
+      render({ data: { ...data, base: { ref: 'release', sha: BASE_SHA } } })('pull-diff-stale'),
+    ).toBeDefined()
+    const staleBaseSha = render({ data: { ...data, base: { ref: 'main', sha: 'f'.repeat(40) } } })
+    expect(staleBaseSha('diff-viewer')).toBeUndefined()
+    expect(staleBaseSha('pull-diff-stale')).toBeDefined()
     const refetch = vi.fn()
     const failed = render({ error: new Error('denied'), data, refetch })
     expect(failed('diff-viewer')).toBeUndefined()
@@ -720,7 +727,7 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
     expect(refetch).toHaveBeenCalledOnce()
     const noChanges = { data: { ...data, changes: { files: [] }, moreFiles: false, patchUnavailable: 0 } }
     expect(render(noChanges)('pull-diff-stale')).toBeDefined()
-    const empty = render(noChanges, makePullDetail({ changedFiles: 0 }))
+    const empty = render(noChanges, makePullDetail({ changedFiles: 0, baseSha: BASE_SHA }))
     expect(empty('pull-diff-empty')).toBeDefined()
   })
 })
@@ -885,6 +892,7 @@ describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', 
       'onClick',
     )
     expect(invalidatedKeys).toContainEqual(['ws-1', 'pullFiles', 'aspectly-labs/Mikka', 42])
+    invalidatedKeys.length = 0
 
     const mergeBtn = drawerNodes.find((el) => el.type === Button && collectText(el).includes('合并 PR'))
     const updateBtn = drawerNodes.find((el) => el.type === Button && collectText(el) === '更新分支')
@@ -905,6 +913,7 @@ describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', 
       expect.any(String),
     )
     expect(invalidatedKeys.some((k) => k[1] === 'pullDetail')).toBe(true)
+    expect(invalidatedKeys).toContainEqual(['ws-1', 'pullFiles', 'aspectly-labs/Mikka', 42])
 
     // Clicking a PR row in InspectorPullsSection triggers lazy PullDetailDrawer state while preserving GitHub link.
     stateSlots.length = 0

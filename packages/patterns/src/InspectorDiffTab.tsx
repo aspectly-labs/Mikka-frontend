@@ -358,6 +358,7 @@ function InteractiveCheckpointDiff({
       {ctrl.revertTarget && (
         <DiffFileRevertModal
           target={ctrl.revertTarget}
+          onRefresh={ctrl.refreshAfterGitMutation}
           onClose={() => ctrl.setRevertTarget(null)}
           onApplied={(applied) => {
             ctrl.setAppliedRevert(applied)

@@ -31,6 +31,35 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it.each([null, crypto.randomUUID()])(
+  'tracks an active Foreman turn separately from Worker %s',
+  (latestRunId) => {
+    const turn = { id, message: 'Check', response: null, at: position.at, outcome: null, finishedAt: null }
+    const active = detail.parse({
+      ...view,
+      thread: { ...view.thread, latestRunId, prompt: '' },
+      foreman: { target: 'foreman', turnId: id, model: null, turns: [turn] },
+      chunks: [
+        {
+          at: { $mikka: 'date', value: position.at },
+          chunk: { type: 'reasoning-delta', id: id + ':reasoning', delta: 'Checking' },
+        },
+        {
+          at: { $mikka: 'date', value: position.at },
+          chunk: { type: 'text-delta', id: id + ':text', delta: 'Partial' },
+        },
+      ],
+    })
+    const parts = threadMessages(active).at(-1)?.parts
+    expect(parts).toMatchObject([
+      { type: 'reasoning', state: 'streaming' },
+      { type: 'text', state: 'streaming' },
+    ])
+    const stopped = threadMessages({ ...active, thread: { ...active.thread, stopping: true } })
+    expect(stopped.at(-1)?.parts).toMatchObject([{ state: 'done' }, { state: 'done' }])
+  },
+)
+
 it('keeps one link after a follow-up starts a new task, separate from later output', () => {
   const childThreadId = crypto.randomUUID()
   const turn = {
@@ -48,8 +77,39 @@ it('keeps one link after a follow-up starts a new task, separate from later outp
     chunks: [{ ...chunk, at: { $mikka: 'date', value: '2026-12-01T08:01:00Z' } }],
   })
   const rows = threadMessages(parsed)
+  expect(rows.every((row) => !row.quoteSourceRunId)).toBe(true)
   expect(rows.map((row) => row.text)).toEqual(['question', turn.message, '', 'ok'])
   expect(rows.filter((row) => row.childThreadId).map((row) => row.childThreadId)).toEqual([childThreadId])
+})
+
+it('only exposes a quote source for stored owner messages, even when row IDs coincide', () => {
+  const sourceRunId = crypto.randomUUID()
+  const message = {
+    id,
+    sourceRunId,
+    mine: true,
+    text: 'Follow-up',
+    author: 'Alex',
+    at: { $mikka: 'date', value: position.at },
+  }
+  const parsed = detail.parse({
+    ...view,
+    messages: [
+      message,
+      { ...message, id: crypto.randomUUID(), mine: false },
+      { ...message, id: crypto.randomUUID(), systemEvent: {} },
+      { ...message, id: crypto.randomUUID(), sourceRunId: null },
+      { ...message, id: crypto.randomUUID(), sourceRunId: undefined },
+    ],
+  })
+  expect(threadMessages(parsed).map((row) => row.quoteSourceRunId)).toEqual([
+    undefined,
+    sourceRunId,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ])
 })
 
 it('takes the latest quota and live owner from each history response without retaining revoked keys', () => {
@@ -182,12 +242,20 @@ it('reads the authoritative queue and drops its previous contents on an append w
     requestId: crypto.randomUUID(),
     failureCode: null,
   }
+  const movable = { ...item, moveUpToken: null, moveDownToken: crypto.randomUUID() }
+  const ordered = { modes: ['queue'], queued: [movable] }
+  expect(detail.parse({ ...view, delivery: ordered }).delivery).toEqual(ordered)
   const delivery = { modes: ['queue', 'steer'], queued: [item] }
   const held = detail.parse({ ...view, delivery })
   expect(held.delivery).toEqual(delivery)
   const append = { ...view, historyPage: { ...view.historyPage, append: true } }
   expect(mergeHistory(held, append).delivery).toBeUndefined()
-  for (const invalid of [{ status: 'delivered' }, { id: 'other' }, { canSendNow: 'true' }]) {
+  for (const invalid of [
+    { status: 'delivered' },
+    { id: 'other' },
+    { canSendNow: 'true' },
+    { moveDownToken: 'bad' },
+  ]) {
     expect(
       detail.safeParse({ ...view, delivery: { ...delivery, queued: [{ ...item, ...invalid }] } }).success,
     ).toBe(false)
@@ -746,6 +814,7 @@ it('parses optional error, retryAvailable, and canonical runFailureSchema failur
     failureDetails: {
       code: 'provider_timeout',
       detail: 'headers_timeout',
+      category: 'timeout',
       providerMessage: 'Upstream gateway timed out',
     },
   })

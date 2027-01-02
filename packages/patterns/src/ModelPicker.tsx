@@ -1,24 +1,15 @@
 import { useEffect } from 'react'
-import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, LoaderCircle } from 'lucide-react'
 import { Button, Picker, Popover } from '@mikka/ui'
 import { api, ApiError, type ThreadStart, type ModelChoice, type Detail } from '@mikka/client'
+import { RecoveryAction } from './RecoveryAction'
 import { Notice, useIntentKey } from './controls'
 import { pickerLabels, workerAccount } from './accountLabels'
 import { blocked, foremanLabels, foremanSelection, modelRejected } from './foremanSelection'
 import { AgentBrandMark, modelBrand, providerBrand, type ProviderBrand } from './ProviderMark'
 import type { Draft } from './Composer'
-
-export function ModelSettingsLink() {
-  const { t } = useTranslation('threads')
-  return (
-    <Link to="/" search={{ view: 'settings', section: 'models' }}>
-      <span className="font-medium underline underline-offset-4">{t('Open model settings')}</span>
-    </Link>
-  )
-}
 
 export function ModelPicker({
   value,
@@ -140,12 +131,19 @@ export function useForemanMenu(
   const selection = foremanSelection(models.data, changed ? null : choice, expectedUnavailableDeviceId)
   const loaded = models.isSuccess && models.fetchStatus === 'idle'
   const ready = loaded && selection.available
-  const notice = loaded && !selection.available && (!selection.local || selection.problem) && (
+  const hasChoice = selection.options.some(selection.canPick)
+  const issue = changed
+    ? 'The chat account changed. Choose an account to send this draft.'
+    : selection.problem
+  const prompt =
+    selection.local && (selection.device || !hasChoice)
+      ? 'Device unavailable. Check the connection.'
+      : hasChoice
+        ? 'Choose a model to send your message.'
+        : 'No models available.'
+  const notice = loaded && !selection.available && (
     <p role="status" className="text-sm text-muted-foreground">
-      {changed
-        ? t('The chat account changed. Choose an account to send this draft.')
-        : selection.problem && t(selection.problem)}{' '}
-      {!selection.local && <ModelSettingsLink />}
+      {t(issue ?? prompt)} {!selection.local && !hasChoice && <RecoveryAction action="models" />}
     </p>
   )
   return {
@@ -209,9 +207,7 @@ export function ForemanModelPicker({
       <ModelPicker
         label={
           selected
-            ? device && blocked(selected)
-              ? t('Device unavailable')
-              : label(selected)
+            ? label(selected)
             : menu.deviceChanged
               ? t('Choose model')
               : menu.problem
@@ -224,7 +220,7 @@ export function ForemanModelPicker({
           id: option.id,
           label: label(option),
           brand: option.route?.source === 'device' ? undefined : modelBrand(option),
-          disabled: blocked(option) || (selected?.id === option.id && blocked(selected)),
+          disabled: !menu.canPick(option),
         }))}
         disabled={locked || !options.length}
         change={(id) => {
@@ -394,7 +390,7 @@ export function useWorkerPicker(
       <span role="alert" className="text-destructive">
         {t(problem)}
       </span>
-      {!available.options.length && <ModelSettingsLink />}
+      {!available.options.length && <RecoveryAction action="models" />}
     </div>
   )
   const fields = (

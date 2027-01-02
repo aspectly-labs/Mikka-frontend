@@ -1,32 +1,15 @@
-import type { DataUIPart, ReasoningUIPart, TextUIPart } from 'ai'
-import type { Message } from './contracts'
+import type { TextUIPart } from 'ai'
+import type { Message, MessagePart, ToolCall, ReasoningPart } from './contracts'
 import type { Detail, ReportedDelivery } from './thread'
 import { extractCardEnvelope, type CardEnvelope } from './thread-card-envelope'
 
 export type { CardEnvelope }
 
-export type ToolCall = {
-  id: string
-  name: string
-  summary?: string
-  status: 'recorded' | 'running' | 'completed' | 'error'
-  startedAt: string
-  completedAt?: string
-  durationMs?: number
-  args?: unknown
-  output?: unknown
-  error?: string
-}
-export type ReasoningPart = ReasoningUIPart & { id?: string }
-export type MessagePart =
-  | TextUIPart
-  | ReasoningPart
-  | DataUIPart<{ tools: ToolCall[] }>
-  | DataUIPart<{ card: CardEnvelope }>
 type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
   parts?: MessagePart[]
+  quoteSourceRunId?: string
   foreman?: boolean
   childThreadId?: string
 }
@@ -355,10 +338,9 @@ export function threadMessages(view: Detail) {
   const calls = new Map<string, ToolCall>()
   const copies = new Map<string, ToolCall>()
   let copied: boolean | undefined
+  const activeId = view.foreman?.target === 'foreman' ? view.foreman.turnId : view.thread.latestRunId
   const liveRun =
-    !view.thread.stopping && view.thread.status === 'running'
-      ? (view.thread.latestRunId ?? undefined)
-      : undefined
+    !view.thread.stopping && view.thread.status === 'running' ? (activeId ?? undefined) : undefined
   const rows: Item[] = []
   const state = createFoldState()
   if (view.thread.prompt)
@@ -376,6 +358,7 @@ export function threadMessages(view: Detail) {
     if ('mine' in event) {
       rows.push({
         id: event.id,
+        quoteSourceRunId: event.mine && !event.systemEvent ? (event.sourceRunId ?? undefined) : undefined,
         from: event.mine ? 'person' : 'event',
         text: event.mine ? event.text : event.author + ' · ' + event.text,
         tools: [],

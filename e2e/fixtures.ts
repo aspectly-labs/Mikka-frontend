@@ -114,7 +114,6 @@ export function createWave2FixtureState(opts: {
   const archivedBots: { id: string; name: string; color?: string; shape?: string }[] = []
 
   const otherEnvId = '00000000-0000-4000-8000-000000000099'
-  const foreignWsEnvId = '00000000-0000-4000-8000-0000000000fa'
   const environments = opts.environment
     ? [
         opts.environment,
@@ -285,7 +284,6 @@ export function createWave2FixtureState(opts: {
       name: 'Sentry Issues',
       url: 'https://mcp.sentry.io/sse',
       transport: 'sse' as const,
-      environmentId: null as string | null,
       connectionMode: 'shared' as const,
       authKind: 'oauth' as const,
       enabled: true,
@@ -296,9 +294,6 @@ export function createWave2FixtureState(opts: {
       shadowedByPersonal: false,
     },
   ]
-
-  const mcpEnvMap = new Map<string, string[]>([[mcpId, [otherEnvId, foreignWsEnvId]]])
-  let lastMcpPatchEnvIds: string[] = []
 
   function record(request: Request, path: string, action?: string) {
     const method = request.method()
@@ -788,30 +783,6 @@ export function createWave2FixtureState(opts: {
       }
     }
 
-    if (path.endsWith('/integrations/mcp/search') && method === 'GET') {
-      await fulfill(route, {
-        servers: personalMcp.map((s) => ({ ...s, environmentIds: mcpEnvMap.get(s.id) ?? [] })),
-        count: personalMcp.length,
-      })
-      return true
-    }
-
-    const mcpEnvMatch = /\/integrations\/mcp\/([^/]+)\/environments$/.exec(path)
-    if (mcpEnvMatch && method === 'PATCH') {
-      record(request, path)
-      const body = request.postDataJSON() as { environmentIds: string[] }
-      const allowed = new Set(environments.map((e) => e.id))
-      if (body.environmentIds.some((id) => !allowed.has(id))) {
-        await fulfill(route, { error: 'environmentAccessDenied' }, 403)
-        return true
-      }
-      lastMcpPatchEnvIds = [...body.environmentIds]
-      const preservedForeign = (mcpEnvMap.get(mcpEnvMatch[1]) ?? []).filter((id) => !allowed.has(id))
-      mcpEnvMap.set(mcpEnvMatch[1], [...preservedForeign, ...body.environmentIds])
-      await fulfill(route, { id: mcpEnvMatch[1], environmentIds: mcpEnvMap.get(mcpEnvMatch[1]) ?? [] })
-      return true
-    }
-
     if (path.endsWith('/integrations/mcp')) {
       if (method === 'GET') {
         await fulfill(route, { servers: personalMcp, count: personalMcp.length })
@@ -847,7 +818,6 @@ export function createWave2FixtureState(opts: {
         record(request, path)
         const body = request.postDataJSON() as { id: string }
         personalMcp = personalMcp.filter((s) => s.id !== body.id)
-        mcpEnvMap.delete(body.id)
         await fulfill(route, { deleted: true })
         return true
       }
@@ -1137,10 +1107,5 @@ export function createWave2FixtureState(opts: {
     handleRest,
     handleRpc,
     getPersonalValues: () => personalValues,
-    getMcpEnvBindings: (serverId: string) => mcpEnvMap.get(serverId) ?? [],
-    getLastMcpPatchEnvIds: () => lastMcpPatchEnvIds,
-    otherEnvId,
-    foreignWsEnvId,
-    mcpId,
   }
 }

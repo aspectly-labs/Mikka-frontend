@@ -448,7 +448,11 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
       eventId: crypto.randomUUID(),
       status: 'todo',
     }
-    expect(occurrenceReceipt(event, 'runner')).toEqual({ title: 'DEV-44 · 巡检报告', view: null })
+    expect(occurrenceReceipt(event, 'runner')).toEqual({
+      title: 'DEV-44 · 巡检报告',
+      view: null,
+      taskId: event.id,
+    })
     expect(occurrenceStatusMeta('succeeded', thread)).toEqual({ label: '已交给工厂', tone: 'neutral' })
     expect(occurrenceStatusMeta('succeeded', event)).toEqual({ label: '已派发', tone: 'neutral' })
     expect(occurrenceStatusMeta('succeeded', { text: 'Reminder' })).toEqual({
@@ -464,6 +468,7 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     expect(formatOccurrenceDuration('2026-12-25T10:05:00Z', '2026-12-25T10:00:00Z')).toBeNull()
     expect(formatOccurrenceDuration(null, '2026-12-25T10:00:00Z')).toBeNull()
 
+    expect(occurrenceStatusMeta('pending')).toEqual({ label: '排队中', tone: 'neutral' })
     expect(occurrenceStatusMeta('running')).toEqual({ label: '运行中', tone: 'working' })
     expect(occurrenceStatusMeta('succeeded')).toEqual({ label: '调度完成', tone: 'neutral' })
     expect(occurrenceStatusMeta('failed')).toEqual({ label: '失败', tone: 'destructive' })

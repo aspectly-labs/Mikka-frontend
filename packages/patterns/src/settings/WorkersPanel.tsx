@@ -198,7 +198,6 @@ export function WorkersPanel({
         onCreate={isError ? undefined : () => openWorker('new')}
       />
       <WorkerSetupBanner
-        framed
         pending={pending}
         reviewConflict={reviewConflict}
         open={detailId || !(pending[0] ?? reviewConflict)?.id ? undefined : openWorker}

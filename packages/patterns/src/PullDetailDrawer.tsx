@@ -406,12 +406,13 @@ export function PullDetailDrawer({ scope, target, close }: PullDetailDrawerProps
     retry: false,
   })
   const detail = pull.canShowPullDetail(error) ? data : null
+  const filesKey = [scope, 'pullFiles', target.repo, target.number]
   const refresh = () => {
     void refetch()
-    void client.invalidateQueries({ queryKey: [scope, 'pullFiles', target.repo, target.number] })
+    void client.invalidateQueries({ queryKey: filesKey })
   }
   const onMutated = () => {
-    for (const queryKey of [detailKey, [scope, 'pulls'], [scope, 'directory']])
+    for (const queryKey of [detailKey, filesKey, [scope, 'pulls'], [scope, 'directory']])
       void client.invalidateQueries({ queryKey })
   }
 

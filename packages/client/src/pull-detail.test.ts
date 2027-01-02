@@ -197,11 +197,15 @@ describe('pull-detail Zod schemas', () => {
   it('parses a complete PullDetail payload and scrubs unsafe nested URLs to null', () => {
     const parsed = pullDetail.parse({
       ...samplePullDetail,
+      baseSha: 'b'.repeat(40),
       authorAvatar: JS_URL,
       checkRuns: [{ ...samplePullDetail.checkRuns[0], url: JS_URL }],
       issueComments: [{ ...sampleIssueComment, url: 'data:text/html,boom' }],
     })
     expect(parsed.repo).toBe('aspectly-labs/Mikka')
+    expect(parsed.baseSha).toBe('b'.repeat(40))
+    expect(pullDetail.parse({ ...samplePullDetail, baseSha: null }).baseSha).toBeNull()
+    expect(pullDetail.parse(samplePullDetail).baseSha).toBeUndefined()
     expect(parsed.authorAvatar).toBeNull()
     expect(parsed.checkRuns[0]?.url).toBeNull()
     expect(parsed.issueComments?.[0]?.url).toBeNull()

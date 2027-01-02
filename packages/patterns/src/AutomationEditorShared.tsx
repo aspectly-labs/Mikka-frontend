@@ -3,7 +3,8 @@ import type { Bot, Environment, Schedule } from '@mikka/client'
 import { Button, DropdownMenu, Picker, Textarea } from '@mikka/ui'
 import { Check, ChevronDown, ChevronRight, MoreHorizontal, Pin, Play, Trash2 } from 'lucide-react'
 import { Notice } from './controls'
-import type { AdvancedDraft } from './AutomationTriggerModel'
+import { formatGithubRepository, type AdvancedDraft, type TriggerDraft } from './AutomationTriggerModel'
+import { formatEventLabel } from './AutomationsTable'
 import { StatusPill } from './settings/shared'
 import { formatShortTimestamp } from './schedule'
 
@@ -54,6 +55,46 @@ export function InstructionsSection(p: {
   )
 }
 
+function AutomationTarget(p: {
+  triggers: TriggerDraft
+  review: Schedule['code_review']
+  environment?: Environment
+}) {
+  const { t } = useTranslation('planning')
+  const { triggers, review } = p
+  const sources = new Set<string>()
+  if (triggers.timingKind !== 'manual') sources.add(t('On a schedule'))
+  for (const event of triggers.events) {
+    const label = formatEventLabel(event)
+    const repos = event.source === 'github' ? event.repositories.map(formatGithubRepository) : []
+    sources.add(repos.length ? label + ' · ' + repos.join(', ') : label)
+  }
+  if (triggers.webhook.enabled) sources.add(t('Webhook'))
+  const defaultRepo = p.environment?.repositoryKeys[0]
+  return (
+    <div
+      data-slot="automation-target"
+      className="flex w-full flex-col gap-1 text-xs wrap-anywhere text-muted-foreground"
+    >
+      <span>{sources.size ? [...sources].join(' / ') : t('Manual')}</span>
+      {review === 'unavailable' ? (
+        <span className="text-destructive">{t('Code review unavailable')}</span>
+      ) : review ? (
+        <strong className="text-foreground">
+          {review.enabled ? t('Workspace code review') : t('Code review disabled')} ·{' '}
+          {formatGithubRepository(review.repository)}
+        </strong>
+      ) : (
+        defaultRepo && (
+          <span>
+            {t('Default repository')} · {formatGithubRepository(defaultRepo)}
+          </span>
+        )
+      )}
+    </div>
+  )
+}
+
 export function MetadataPillBar(p: {
   mode: 'create' | 'edit'
   bots: Bot[]
@@ -61,7 +102,7 @@ export function MetadataPillBar(p: {
   bot?: Bot
   environmentId?: string
   isDispatch: boolean
-  hasExternal: boolean
+  triggers: TriggerDraft
   eachRun: AdvancedDraft['eachRun']
   hasSingleThread: boolean
   item?: Schedule
@@ -71,7 +112,8 @@ export function MetadataPillBar(p: {
   onSelectEachRun?: (next: AdvancedDraft['eachRun']) => void
 }) {
   const { t } = useTranslation('planning')
-  const effectiveEachRun = p.hasExternal ? 'new_task' : p.eachRun
+  const hasExternal = p.triggers.events.length > 0 || p.triggers.webhook.enabled
+  const effectiveEachRun = hasExternal ? 'new_task' : p.eachRun
   const eachRunItems = [
     { id: 'new_task', label: t('New thread per run') },
     { id: 'same_task', label: t('Reuse same thread') },
@@ -85,11 +127,18 @@ export function MetadataPillBar(p: {
   const envMatch = envItems.find((e) => e.id === (p.environmentId ?? 'default'))
   const currentEnvLabel = envMatch?.label ?? t('Environment unavailable', { ns: 'threads' })
   const envEditable = p.mode === 'create' && Boolean(p.onSelectEnv) && Boolean(p.bot) && !p.bot?.environmentId
-  const eachRunEditable = Boolean(p.onSelectEachRun) && !p.hasExternal
+  const eachRunEditable = Boolean(p.onSelectEachRun) && !hasExternal
   const nextRun =
     p.item && p.item.status === 'active' && p.item.next_at ? formatShortTimestamp(p.item.next_at) : null
   return (
     <div data-slot="automation-schedule-info" className="flex flex-wrap items-center gap-2">
+      {p.isDispatch && (
+        <AutomationTarget
+          triggers={p.triggers}
+          review={p.item?.code_review}
+          environment={p.environments.find((e) => e.id === p.environmentId)}
+        />
+      )}
       {p.mode === 'create' && p.onSelectBot ? (
         <Picker
           label={t('Assign to bot', { ns: 'threads' })}
@@ -102,7 +151,11 @@ export function MetadataPillBar(p: {
           <ChevronDown />
         </Picker>
       ) : (
-        p.isDispatch && <StatusPill tone="neutral">{p.bot?.name ?? t('Default bot')}</StatusPill>
+        p.isDispatch && (
+          <StatusPill tone="neutral">
+            {p.bot?.name ?? (p.item?.definition.task?.botId ? t('Bot unavailable') : t('Default bot'))}
+          </StatusPill>
+        )
       )}
       {p.isDispatch &&
         (envEditable ? (

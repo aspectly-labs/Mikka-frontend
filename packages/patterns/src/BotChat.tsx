@@ -8,15 +8,7 @@ import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { useIsMutating } from '@tanstack/react-query'
 import { WorkspaceAwaySummaryCard } from './AwaySummaryCard'
 import { useScheduleActions } from './schedule'
-import {
-  billingRefusalKey,
-  pendingTurn,
-  type Account,
-  type Bot,
-  type Chat,
-  type StreamSnapshot,
-  type Submission,
-} from '@mikka/client'
+import { billingRefusalKey, pendingTurn, type Account, type Bot, type Chat } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
 import type { ComposerAttachment, Draft } from './Composer'
@@ -52,14 +44,12 @@ function renderBotMessageLog(
   botName: string,
   chat: Chat,
   visible: ReturnType<typeof pendingTurn> | undefined,
-  stream: StreamSnapshot,
-  pending: Submission | undefined,
   working: boolean,
   open?: OpenView,
 ) {
   const [[scope], , , before, older] = queries
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
-  const showStream = Boolean(visible && !visible.echoed && (visible.reply || stream.parts.length > 0))
+  const showStream = visible?.streaming ?? false
   return (
     <Conversation label={t('Chat messages')} streaming={showStream}>
       {!!before && (!older.data || older.hasNextPage) && (
@@ -75,7 +65,7 @@ function renderBotMessageLog(
         </ConversationItem>
       )}
       {[...previous, ...(visible?.items ?? chat.items)].map((item) => {
-        const id = String(item.id ?? item.submissionId ?? item.position)
+        const id = String(item.submissionId ?? item.streamId ?? item.id ?? item.position)
         return (
           <ConversationItem key={id} messageId={id} scrollAnchor={item.from === 'person'}>
             <MessageRenderer
@@ -85,42 +75,20 @@ function renderBotMessageLog(
               factory={chat.botId}
               item={item}
               attachment={
-                item.from === 'coordinator' && <BotReplyAttachments item={item} chat={chat} open={open} />
+                item.from === 'coordinator' &&
+                item.position !== undefined && <BotReplyAttachments item={item} chat={chat} open={open} />
               }
             />
           </ConversationItem>
         )
       })}
-      {pending && visible?.showPerson && (
-        <ConversationItem messageId={pending.id} scrollAnchor>
-          <MessageRenderer
-            name={botName}
-            item={{ from: 'person', text: pending.text, tools: [], images: pending.image ? 1 : 0 }}
-          />
+      {!showStream && working && (
+        <ConversationItem messageId="working">
+          <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <WorkerMark working />
+            {t('Working…')}
+          </div>
         </ConversationItem>
-      )}
-      {showStream && visible ? (
-        <ConversationItem messageId="stream">
-          <MessageRenderer
-            name={botName}
-            sources={chat.sources}
-            item={{
-              from: 'coordinator',
-              text: visible.reply,
-              tools: [],
-              parts: stream.parts,
-            }}
-          />
-        </ConversationItem>
-      ) : (
-        working && (
-          <ConversationItem messageId="working">
-            <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-              <WorkerMark working />
-              {t('Working…')}
-            </div>
-          </ConversationItem>
-        )
       )}
     </Conversation>
   )
@@ -144,7 +112,7 @@ function botDraft(
   turnState: TurnTuple,
   current: string | null,
 ) {
-  const [, , failed, setFailed, , turn] = turnState
+  const [, pending, failed, setFailed, , turn] = turnState
   const retryInput =
     failed &&
     failed.expectedQuestionId === current &&
@@ -153,7 +121,7 @@ function botDraft(
       ? failed
       : undefined
   const editor = replyDraft(draft, current, turn.error, (patch) => {
-    turn.reset()
+    if (!turn.isPending) turn.reset()
     setFailed(undefined)
     const text = patch.text ?? draft.text
     update({
@@ -161,7 +129,7 @@ function botDraft(
       foremanModel: text ? (patch.foremanModel ?? draft.foremanModel ?? menu.picked) : undefined,
     })
   })
-  return { ...editor, retryInput }
+  return { ...editor, retryInput, awaitingAcceptance: pending && pending.id === draft.submissionId }
 }
 
 function renderBotChatNotices(
@@ -175,7 +143,7 @@ function renderBotChatNotices(
   retryInput?: ChatTurn,
 ) {
   const [, history] = queries
-  const [, , failed, , , turn, submit, stop, retry] = turnState
+  const [, , failed, , , turn, , stop, retry] = turnState
   return (
     <div className="mx-auto w-full max-w-3xl px-5">
       {chat.error && !working && (
@@ -191,11 +159,8 @@ function renderBotChatNotices(
         </div>
       )}
       <Notice error={retry.error} />
-      {!chat.enabled && <p role="alert">{t('This bot cannot send messages right now.')}</p>}
       <Notice error={history.error} retry={history.refetch} />
-      {(!chat.error || failed) && !(retryInput && lostConnection(turn.error)) && (
-        <Notice error={turn.error} retry={online && retryInput ? () => submit(retryInput) : undefined} />
-      )}
+      {(!chat.error || failed) && !retryInput && <Notice error={turn.error} />}
       <Notice error={stop.error} />
     </div>
   )
@@ -218,27 +183,20 @@ function BotHeader({ name }: { name: string }) {
   )
 }
 
-function BotLoadingState({
-  name,
-  error,
-  retry,
-  loadingText,
-}: {
-  name: string
-  error: unknown
-  retry: () => void
-  loadingText: string
-}) {
+function ChatLoading() {
+  const { t } = useTranslation('threads')
+  return (
+    <p role="status" className="m-auto text-muted-foreground">
+      {t('Loading chat…')}
+    </p>
+  )
+}
+
+function BotLoadingState({ name, error, retry }: { name: string; error: unknown; retry: () => void }) {
   return (
     <div className="flex flex-1 flex-col min-h-0">
       <BotHeader name={name} />
-      {error ? (
-        <Notice error={error} retry={retry} />
-      ) : (
-        <p className="m-auto text-muted-foreground" role="status">
-          {loadingText}
-        </p>
-      )}
+      {error ? <Notice error={error} retry={retry} /> : <ChatLoading />}
     </div>
   )
 }
@@ -280,16 +238,23 @@ function BotComposerDock({
   notice,
   error,
   automationStarted,
+  unavailable,
   t,
 }: {
   notice?: React.ReactNode
   error: unknown
   automationStarted: boolean
+  unavailable: boolean
   t: Translate
 }) {
   return (
     <>
-      {notice}
+      {unavailable && (
+        <p role="alert" className="mb-2 text-sm text-muted-foreground">
+          {t('This bot cannot send messages right now.')}
+        </p>
+      )}
+      {notice && <div className="mb-2">{notice}</div>}
       <Notice error={error} />
       {automationStarted && (
         <p role="status" className="text-xs text-muted-foreground">
@@ -300,10 +265,15 @@ function BotComposerDock({
   )
 }
 
+function botPlaceholder(t: Translate, local: boolean, empty: boolean, name: string) {
+  if (local) return t('Describe a task or ask a question…')
+  return empty ? t('Describe a task or mention a bot with @') : t('Message {{name}}', { name })
+}
+
 export function BotChat({ account, scope, bot, bots, draft, update, open: openProp }: BotChatProps) {
   const { t } = useTranslation('threads')
-  const pane = useConversationPane()
-  const open = openProp ?? pane.open
+  const { open: paneOpen, registerStop } = useConversationPane()
+  const open = openProp ?? paneOpen
   const online = useComposerOnline()
   const automation = useScheduleActions(scope, account.workspace.id)
   const queries = useBotChatQueries(scope, bot.id)
@@ -319,31 +289,20 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
   const name = factoryName(bot, account.workspace.name)
   const changingModel = useIsMutating({ mutationKey: [scope, 'modelPreference', bot.id] }) > 0
   const working = turn.isPending || Boolean(chat?.working) || retry.isPending
-  const registerStop = pane.registerStop
+  const controlsDisabled = !online || admitting || stop.isPending || retry.isPending
   useEffect(() => {
     if (!registerStop) return
-    registerStop(working && !stop.isPending ? () => stop.mutate() : undefined)
+    registerStop(working && !controlsDisabled ? () => stop.mutate() : undefined)
     return () => registerStop(undefined)
-  }, [registerStop, working, stop])
+  }, [registerStop, working, controlsDisabled, stop])
   if (!chat) {
-    return (
-      <BotLoadingState
-        name={name}
-        error={history.error}
-        retry={history.refetch}
-        loadingText={t('Loading chat…')}
-      />
-    )
+    return <BotLoadingState name={name} error={history.error} retry={history.refetch} />
   }
-  const visible = pending && pendingTurn(chat.items, pending.id, stream.text)
+  const visible = pending && pendingTurn(chat.items, pending, stream)
   const empty = !chat.items.length && !working && !chat.error
-  const { edit, retryInput, review } = botDraft(draft, update, menu, turnState, chat.expectedQuestionId)
+  const editor = botDraft(draft, update, menu, turnState, chat.expectedQuestionId)
   const canSend = ready && !changingModel && chat.enabled
-  const placeholder = local
-    ? t('Describe a task or ask a question…')
-    : empty
-      ? t('Describe a task or mention a bot with @')
-      : t('Message {{name}}', { name: bot.name })
+  const { edit, review, retryInput, awaitingAcceptance } = editor
   return (
     <div className="flex flex-col min-h-0 flex-1">
       <BotHeader name={name} />
@@ -356,9 +315,9 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             onOpenInbox={() => void open('inbox')}
           />
         )}
-        {!empty && renderBotMessageLog(t, queries, bot.name, chat, visible, stream, pending, working, open)}
+        {!empty && renderBotMessageLog(t, queries, bot.name, chat, visible, working, open)}
         {renderBotChatNotices(t, chat, working, queries, turnState, online && canSend, local, retryInput)}
-        <Suspense fallback={null}>
+        <Suspense fallback={<ChatLoading />}>
           <LazyComposer
             online={online}
             scope={local ? undefined : scope}
@@ -367,14 +326,15 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             attachmentScope={!local ? { kind: 'bot', id: bot.id } : undefined}
             dock={
               <BotComposerDock
-                notice={menu.notice}
+                unavailable={online && ready && !chat.enabled && !history.error}
+                notice={online && menu.notice}
                 error={automation.error}
                 automationStarted={automation.isSuccess}
                 t={t}
               />
             }
             allowImages={!local}
-            placeholder={placeholder}
+            placeholder={botPlaceholder(t, local, empty, bot.name)}
             examples={empty ? examples.map(([l, i, p]) => [t(l), i, t(p)] as const) : undefined}
             welcome={empty}
             bots={local ? undefined : bots}
@@ -386,16 +346,14 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             )}
             working={working}
             stop={() => stop.mutate()}
-            disabled={admitting || stop.isPending || retry.isPending || (!working && !!history.error)}
+            disabled={awaitingAcceptance || (!working && !!history.error)}
+            controlsDisabled={controlsDisabled}
             sendDisabled={
               !canSend || (local && !!(draft.image || draft.mentions?.length || draft.attachments?.length))
             }
-            draft={pending ? { text: '' } : draft}
-            retrySend={
-              retryInput && canSend && !working && lostConnection(turn.error)
-                ? () => submit(retryInput)
-                : undefined
-            }
+            draft={awaitingAcceptance ? { text: '' } : draft}
+            retryError={retryInput && !lostConnection(turn.error) ? turn.error : undefined}
+            retrySend={retryInput && canSend && !working ? () => submit(retryInput) : undefined}
             update={edit}
             review={review}
             model={
@@ -404,7 +362,10 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
                 menu={menu}
                 scope={scope}
                 disabled={working}
-                saved={(id) => edit({ foremanModel: { id } })}
+                saved={(id) => {
+                  edit({ foremanModel: { id } })
+                  if (!chat.enabled) void history.refetch()
+                }}
               />
             }
             submit={(extras) =>

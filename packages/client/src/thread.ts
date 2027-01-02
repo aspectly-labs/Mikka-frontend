@@ -144,6 +144,7 @@ const date = z.pipe(
   z.transform((d) => d.value),
 )
 const entry = z.object({
+  sourceRunId: z.nullish(z.uuid()),
   id: z.string(),
   at: date,
   mine: z.boolean(),
@@ -206,6 +207,13 @@ export type QueueChange =
       issueId: string | null
       runId: string
       messageId: string
+      action: 'moveUp' | 'moveDown'
+      neighborToken: string
+    }
+  | {
+      issueId: string | null
+      runId: string
+      messageId: string
       action: 'cancel' | 'sendNow'
     }
   | {
@@ -216,7 +224,7 @@ export type QueueChange =
       text: string
     }
 export const queueChangeResult = z.object({
-  status: z.enum(['cancelled', 'sent', 'edited', 'invalid', 'tooLate']),
+  status: z.enum(['cancelled', 'sent', 'edited', 'moved', 'invalid', 'tooLate']),
 })
 export const recoveryResult = z.object({ runId: z.uuid() })
 const quotaPause = z.extend(recoveryResult, {
@@ -245,6 +253,8 @@ const delivery = z.object({
       failureCode: z.nullable(z.string()),
       requestId: z.string(),
       canSendNow: z.optional(z.boolean()),
+      moveUpToken: z.optional(z.nullable(z.uuid())),
+      moveDownToken: z.optional(z.nullable(z.uuid())),
     }),
   ),
 })
@@ -260,7 +270,7 @@ export const threadReplyResult = z.union([
   }),
 ])
 export type ForkThreadResult = { threadId: string; duplicate: boolean } | { runId: string; duplicate: false }
-export type ForkThreadInput = { question: string; messageId?: string | null }
+export type ForkThreadInput = { question: string; messageId: string }
 
 export const older = z.object({ ...cursor, ...rows }).check(z.refine(withinPage))
 const receipt = z.object({
@@ -311,6 +321,7 @@ export const detail = z
         z.object({
           code: z.optional(z.string()),
           detail: z.optional(z.string()),
+          category: z.optional(z.string()),
           providerMessage: z.optional(z.string()),
         }),
       ),

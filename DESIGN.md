@@ -65,6 +65,8 @@ Use the same shell for every role. Keep the icon rail and sidebar on the left, t
 
 ### Bot, New chat, Threads and Blueprint
 
+After sign-in, set up Planner, Implementer and Reviewer before showing the workspace. Read the signed-in person's saved routes in the destination workspace. A Factory's custom overrides apply only within that Factory. Let the person connect a device or model account during setup, then resume the first unfinished role. Keep the destination URL and open it after the server confirms all three choices. A temporary disconnection leaves a saved choice intact.
+
 On the first accepted send, replace the New chat draft with its permanent thread. Keep unsent text on failure. A dispatch from Bot links to a child thread while the Bot conversation stays open. Direct answers and requests for clarification have no file approval. Only show a review or merge action for a current, authorized target. Show progress from the recorded visits to the active Blueprint and let people open the transcript for a Worker step. The selected model and effort apply to the next eligible turn. A change of execution account always requires a deliberate choice.
 
 Use the lazy-loaded `@xyflow/react` diagram, definition and inspector for the active Blueprint. Render live thread counts and link to Worker configuration. Keep the original conversation mounted across split panels. Key drafts, tabs and panel selection by browser tab, account, workspace and conversation. Recheck access on every resource read. Back, Forward, deep links and reload must restore the same active Factory, thread and title.

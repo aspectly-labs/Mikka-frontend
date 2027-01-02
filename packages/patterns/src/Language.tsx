@@ -20,15 +20,20 @@ const Preference = createContext<[Mode, (mode: Mode) => void] | null>(null)
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient()
-  const owner = useSyncExternalStore(
-    client.getQueryCache().subscribe,
-    () => client.getQueryData<Account>(['account'])?.currentAccountId,
+  const account = useSyncExternalStore(
+    (notify) =>
+      client.getQueryCache().subscribe((event) => {
+        if ((event.type === 'updated' || event.type === 'removed') && event.query.queryKey[0] === 'account')
+          notify()
+      }),
+    () => client.getQueryState<Account | null>(['account']),
   )
+  const owner = account?.data?.currentAccountId
   // An unpaired desktop can still show sign-in while its bridge is unavailable.
   const key = !owner && isDesktop() ? undefined : 'mikka:language:' + preferenceOwner(owner)
   const readLanguage = () => ({ key, mode: readStored(key, languages, 'system') })
   const [preference, setPreference] = useState(readLanguage)
-  if (preference.key !== key) setPreference(readLanguage())
+  if (account?.status !== 'pending' && preference.key !== key) setPreference(readLanguage())
   const { mode } = preference
   function change(next: Mode) {
     setPreference({ key, mode: next })

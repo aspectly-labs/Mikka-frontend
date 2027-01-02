@@ -100,6 +100,7 @@ import {
   resolveStageWorker,
   summarizeBlueprintEdgeLabel,
 } from './blueprintMeta'
+import { BlueprintRunsList } from './BlueprintRuns'
 import { BlueprintInspector } from './BlueprintInspector'
 import { Notice } from './controls'
 
@@ -251,6 +252,29 @@ beforeEach(async () => {
   queryResults.set('factoryWorkers', { data: { workers: SAMPLE_WORKERS } satisfies FactoryWorkersData })
 })
 
+it('opens Bot home from a direct Blueprint answer and preserves its return target', () => {
+  const homeBotId = '88888888-8888-4888-8888-888888888888'
+  const open = vi.fn()
+  const tree = BlueprintRunsList({
+    runs: [
+      { ...SAMPLE_BLUEPRINTS.recentRuns[0], issueId: null, homeBotId, workerId: null, workStatus: 'done' },
+    ],
+    stageNames: new Map(),
+    workers: [],
+    showStage: false,
+    onOpenThread: open,
+  })
+  const targets: unknown[] = []
+  walk(tree, (el) => {
+    if (el.type === Button) {
+      targets.push(el.props?.['data-thread-view'])
+      ;(el.props!.onClick as () => void)()
+    }
+  })
+  expect(targets).toEqual(['bot:' + homeBotId])
+  expect(open).toHaveBeenCalledWith('bot:' + homeBotId)
+})
+
 describe('stage worker bindings', () => {
   it('keeps an unconfigured worker distinct from the Mikka foreman', () => {
     const worker = SAMPLE_WORKERS[1]!
@@ -307,6 +331,9 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
     expect(scopeNode.type === 'scopeGroup' ? scopeNode.data.usedHandles : []).toEqual(['top', 'entry-out'])
     const nested = graph.nodes.filter((n) => n.parentId === 'scope:work')
     expect(nested.map((n) => n.id)).toEqual(['triage', 'spec', 'implement', 'review'])
+    // Stage content sets its height from first paint. Releasing a fixed height after measurement loops on resize.
+    expect(nested.every((node) => node.initialHeight == null && node.height == null)).toBe(true)
+    expect(scopeNode.height).toBeGreaterThan(0)
     expect(nested[0].type === 'stage' ? nested[0].data.usedHandles : []).toContain('top')
     for (let i = 1; i < nested.length; i++) {
       expect(nested[i].position.y).toBeGreaterThan(nested[i - 1].position.y)

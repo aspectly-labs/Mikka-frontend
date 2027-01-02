@@ -147,6 +147,9 @@ function renderNode(node: unknown): unknown {
   if (node == null || typeof node !== 'object') return node
   if (Array.isArray(node)) return node.map(renderNode)
   const el = node as El
+  if (el.props?.onTranscript && typeof el.type === 'object') {
+    return renderNode(ComposerDictationSession(el.props as Parameters<typeof ComposerDictationSession>[0]))
+  }
   if (typeof el.type === 'function') {
     const name = (el.type as { name?: string }).name
     if (name === 'Logo') return { type: 'span', props: { 'data-slot': 'logo' } }
@@ -304,6 +307,28 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
     ).toBe(`[mikka-file:${FILE_ID}:log.txt]\n\nCheck [[issue:${TASK_ID}]]`)
   })
 
+  it('offers only server-authorized directions and keeps the queue in server order', () => {
+    const onMove = vi.fn()
+    const items: QueuedSteeringItem[] = [
+      { id: 'a', text: 'First', status: 'queued', moveDownToken: 'b' },
+      { id: 'b', text: 'Second', status: 'queued', moveUpToken: 'a' },
+      { id: 'c', text: 'Behind an event', status: 'queued' },
+      { id: 'd', text: 'Sending', status: 'delivering' },
+    ]
+    const tree = renderRoot(() => AgentSteeringBar({ items, onMove, onCancel: vi.fn() }))
+    const menus = findAll(tree, (el) => el.type === 'mock-dropdown')
+    expect(menus).toHaveLength(2)
+    const options = menus.map((menu) => menu.props?.items as { label: string; action: () => void }[])
+    expect(options.map((menu) => menu.map((option) => option.label))).toEqual([['Move down'], ['Move up']])
+    options[0][0].action()
+    options[1][0].action()
+    expect(onMove.mock.calls).toEqual([
+      ['a', 'moveDown'],
+      ['b', 'moveUp'],
+    ])
+    expect(items.map((item) => item.id)).toEqual(['a', 'b', 'c', 'd'])
+  })
+
   it('edits queued steering pills inline with Save, Escape cancel, and auto-exit on delivery', () => {
     const onEdit = vi.fn()
     const onCancel = vi.fn()
@@ -360,6 +385,64 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
       }),
     )
     expect(findAll(deliveringTree, (el) => el.type === 'mock-input')).toHaveLength(0)
+  })
+
+  it('keeps a busy draft editable without allowing an unsupported send', () => {
+    const submit = vi.fn()
+    const update = vi.fn()
+    const stop = vi.fn()
+    const tree = renderRoot(() =>
+      Composer({
+        online: true,
+        draft: { text: 'Next' },
+        update,
+        welcome: false,
+        working: true,
+        stop,
+        submit,
+      }),
+    )
+    const input = findAll(tree, (el) => el.type === 'mock-textarea')[0]
+    expect(input.props?.readOnly).toBe(false)
+    callHandler(input, 'change', 'Next step')
+    expect(update).toHaveBeenCalledWith({ text: 'Next step', mentions: [] })
+    vi.stubGlobal(
+      'FormData',
+      class {
+        get() {
+          return 'Next'
+        }
+      },
+    )
+    callHandler(findAll(tree, (el) => el.type === 'form')[0], 'onSubmit', {
+      preventDefault: () => {},
+      currentTarget: {},
+    })
+    expect(submit).not.toHaveBeenCalled()
+    const button = findAll(tree, (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Stop')[0]
+    expect(button.props?.disabled).toBeFalsy()
+    callHandler(button, 'onClick', { preventDefault: () => {} })
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a draft intact if the connection drops while the stop menu is open', () => {
+    const stop = vi.fn()
+    const update = vi.fn()
+    const tree = renderRoot(() =>
+      Composer({
+        online: false,
+        draft: { text: '/stop' },
+        update,
+        welcome: false,
+        working: true,
+        stop,
+        submit: vi.fn(),
+      }),
+    )
+    const input = findAll(tree, (el) => el.type === 'mock-textarea')[0]
+    callHandler(input, 'onSelectCommand', { value: 'stop', label: 'stop', kind: 'quick-immediate' })
+    expect(stop).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
   })
 
   it('renders split Delivery options menu and wires alternate delivery on Mod+Enter in Composer', () => {
@@ -502,27 +585,34 @@ describe('@ Mentions and / Slash Command Popovers', () => {
         createdAt: '2026-12-30T00:00:00Z',
       },
     ]
-    const automations: Schedule[] = [
-      {
-        id: 'a1',
-        version: 1,
-        owner_id: 'owner-1',
-        status: 'active',
-        definition: {
-          title: 'Nightly QA',
-          timezone: 'UTC',
-          timing: { kind: 'manual' },
-          task: { kind: 'dispatch_task', botId: BOT_ID, prompt: 'Run QA' },
-        },
-        next_at: null,
-        last_run_at: null,
-        pinned: false,
+    const automation: Schedule = {
+      id: 'a1',
+      version: 1,
+      owner_id: 'owner-1',
+      status: 'active',
+      definition: {
+        title: 'Nightly QA',
+        timezone: 'UTC',
+        timing: { kind: 'manual' },
+        task: { kind: 'dispatch_task', botId: BOT_ID, prompt: 'Run QA' },
       },
-    ]
+      next_at: null,
+      last_run_at: null,
+      pinned: false,
+      code_review: null,
+    }
     const choices = buildSlashCommandChoices(t, {
       commands: serverCommands,
       skills,
-      automations,
+      automations: [
+        automation,
+        {
+          ...automation,
+          id: 'managed',
+          code_review: { repository: 'v2/github.com/org/repo', enabled: true },
+        },
+        { ...automation, id: 'removed', code_review: 'unavailable' },
+      ],
       capabilities: {
         canCompact: true,
         canSideQuestion: true,
@@ -531,6 +621,7 @@ describe('@ Mentions and / Slash Command Popovers', () => {
         canClear: true,
       },
     })
+    expect(choices.filter((c) => c.kind === 'automation').map((c) => c.value)).toEqual(['automation:a1'])
     expect(choices.map((c) => c.label)).toEqual([
       'help',
       'review',
@@ -770,10 +861,19 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
     vi.stubGlobal('MediaRecorder', undefined)
     expect(isDictationSupported()).toBe(false)
     expect(pickDictationMimeType()).toBeUndefined()
-    expect(renderRoot(() => ComposerDictationButton({ onTranscript: vi.fn(), onError: vi.fn() }))).toBeNull()
+    expect(
+      renderRoot(() =>
+        ComposerDictationButton({
+          active: false,
+          setActive: vi.fn(),
+          onTranscript: vi.fn(),
+          onError: vi.fn(),
+        }),
+      ),
+    ).toBeNull()
   })
 
-  it('records audio with timer, stops stream tracks, transcribes via transcribeDictation, and handles errors', async () => {
+  it('keeps the draft editable but blocks delivery until dictation finishes, fails or is cancelled', async () => {
     const { composerApi } = await loadComposerApi()
     vi.useFakeTimers()
     const trackStop = vi.fn()
@@ -814,39 +914,134 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
       .spyOn(composerApi, 'transcribeDictation')
       .mockResolvedValue({ text: 'Run all verification checks' })
 
-    const onTranscript = vi.fn()
-    const onError = vi.fn()
-    const render = () => renderRoot(() => ComposerDictationSession({ onTranscript, onError }))
+    const update = vi.fn()
+    const submit = vi.fn()
+    const stop = vi.fn()
+    const draft: Draft = {
+      text: '@Eve',
+      mentions: [{ kind: 'bot', id: BOT_ID, label: 'Eve', start: 0, end: 4 }],
+      attachments: [
+        {
+          localId: '1',
+          name: 'log.txt',
+          mediaType: 'text/plain',
+          size: 12,
+          status: 'ready',
+          fileId: FILE_ID,
+        },
+      ],
+    }
+    const render = () =>
+      renderRoot(() =>
+        Composer({
+          online: true,
+          draft,
+          update,
+          welcome: false,
+          working: true,
+          activeReply: 'queue',
+          alternateReply: 'steer',
+          submit,
+          stop,
+        }),
+      )
+    const button = (tree: unknown, label: string) =>
+      findAll(tree, (el) => el.type === 'mock-button' && el.props?.['aria-label'] === label)[0]
 
-    const idleTree = render()
-    const startBtn = findAll(
-      idleTree,
-      (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Dictate',
-    )[0]
-    expect(startBtn).toBeDefined()
-    callHandler(startBtn, 'onClick')
+    callHandler(button(render(), 'Dictate'), 'onClick')
+    render()
     await Promise.resolve()
     await Promise.resolve()
 
     vi.advanceTimersByTime(2000)
     const recordingTree = render()
     expect(collectText(recordingTree)).toContain('0:02')
-    const stopBtn = findAll(
-      recordingTree,
-      (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Stop dictation',
-    )[0]
-    expect(stopBtn).toBeDefined()
-    callHandler(stopBtn, 'onClick')
+    callHandler(button(recordingTree, 'Stop dictation'), 'onClick')
 
     expect(trackStop).toHaveBeenCalledTimes(1)
     expect(recorderState).toBe('inactive')
     const transcribingTree = render()
     expect(collectText(transcribingTree)).toContain('Transcribing…')
+    expect(findAll(transcribingTree, (el) => el.type === 'mock-textarea')[0].props?.readOnly).toBe(false)
+    vi.stubGlobal(
+      'FormData',
+      class {
+        get() {
+          return draft.text
+        }
+      },
+    )
+    callHandler(findAll(transcribingTree, (el) => el.type === 'form')[0], 'onSubmit', {
+      preventDefault: vi.fn(),
+      currentTarget: {},
+    })
+    callHandler(findAll(transcribingTree, (el) => el.type === 'mock-textarea')[0], 'onAlternateSend')
+    expect(submit).not.toHaveBeenCalled()
+    expect(button(recordingTree, 'Queue').props?.disabled).toBe(true)
+    expect(button(transcribingTree, 'Queue').props?.disabled).toBe(true)
+    callHandler(button(transcribingTree, 'Stop'), 'onClick', { preventDefault: vi.fn() })
+    expect(stop).toHaveBeenCalledOnce()
 
     vi.useRealTimers()
     await vi.waitFor(() => expect(transcribeSpy).toHaveBeenCalledTimes(1))
-    expect(onTranscript).toHaveBeenCalledWith('Run all verification checks')
-    expect(render()).toBeTruthy()
+    expect(update).toHaveBeenCalledWith({ text: '@Eve Run all verification checks' })
+    const ready = render()
+    expect(button(ready, 'Queue').props?.disabled).toBe(false)
+    callHandler(findAll(ready, (el) => el.type === 'mock-textarea')[0], 'onAlternateSend')
+    expect(submit).toHaveBeenCalledExactlyOnceWith(
+      { image: undefined, attachments: draft.attachments, mentions: draft.mentions },
+      'steer',
+    )
+
+    const cancelDictation = (tree: unknown) => {
+      const cancel = button(tree, 'Cancel dictation')
+      expect(cancel.props?.disabled).not.toBe(true)
+      callHandler(cancel, 'onClick')
+    }
+    // The test renderer skips Suspense, so exercise the loading control separately.
+    const setActive = vi.fn()
+    const loading = ComposerDictationButton({
+      active: true,
+      setActive,
+      onTranscript: update,
+      onError: vi.fn(),
+    })
+    cancelDictation(renderNode(loading?.props.fallback))
+    expect(setActive).toHaveBeenCalledWith(false)
+
+    resetHooks()
+    callHandler(button(render(), 'Dictate'), 'onClick')
+    const requesting = render()
+    expect(button(requesting, 'Queue').props?.disabled).toBe(true)
+    cancelDictation(requesting)
+    expect(button(render(), 'Queue').props?.disabled).toBe(false)
+    resetHooks() // Unmount the session before permission resolves.
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(trackStop).toHaveBeenCalledTimes(2)
+    expect(recorderState).toBe('inactive')
+
+    // Cancel an in-flight transcription and ignore its late result.
+    let finish!: (result: { text: string }) => void
+    transcribeSpy.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    resetHooks()
+    callHandler(button(render(), 'Dictate'), 'onClick')
+    render()
+    await Promise.resolve()
+    await Promise.resolve()
+    callHandler(button(render(), 'Stop dictation'), 'onClick')
+    await vi.waitFor(() => expect(transcribeSpy).toHaveBeenCalledTimes(2))
+    cancelDictation(render())
+    expect(button(render(), 'Queue').props?.disabled).toBe(false)
+    resetHooks()
+    expect(transcribeSpy.mock.calls[1][2]?.aborted).toBe(true)
+    finish({ text: 'Old thread' })
+    await Promise.resolve()
+    expect(update).toHaveBeenCalledOnce()
 
     // Permission denied surfaces a clear error
     vi.stubGlobal('navigator', {
@@ -859,14 +1054,12 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
       },
     })
     resetHooks()
-    const deniedTree = render()
-    callHandler(
-      findAll(deniedTree, (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Dictate')[0],
-      'onClick',
-    )
+    callHandler(button(render(), 'Dictate'), 'onClick')
+    render()
     await Promise.resolve()
     await Promise.resolve()
-    expect(onError).toHaveBeenLastCalledWith('Microphone access denied.')
+    expect(collectText(render())).toContain('Microphone access denied.')
+    expect(button(render(), 'Queue').props?.disabled).toBe(false)
 
     // Oversized recording rejected client-side without calling server
     expect(MAX_DICTATION_AUDIO_BYTES).toBe(10 * 1024 * 1024)
@@ -894,14 +1087,32 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
     vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
 
     const render = () =>
-      renderRoot(() => ComposerDictationSession({ onTranscript: vi.fn(), onError: vi.fn() }))
+      renderRoot(() =>
+        Composer({
+          online: true,
+          draft: { text: 'hello' },
+          retryError: new Error('Failed'),
+          retrySend: vi.fn(),
+          update: vi.fn(),
+          welcome: false,
+          submit: vi.fn(),
+        }),
+      )
     const tree = render()
+    expect(collectText(tree)).toContain('Retry')
     const btn = findAll(tree, (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Dictate')[0]
     callHandler(btn, 'onClick')
     callHandler(btn, 'onClick')
+    const requesting = render()
+    expect(collectText(requesting)).not.toContain('Retry')
+    expect(findAll(requesting, (el) => el.props?.type === 'submit')[0].props?.disabled).toBe(true)
     expect(getUserMedia).toHaveBeenCalledTimes(1)
-    resolveMic({ getTracks: () => [{ stop: vi.fn() }] })
+    resetHooks()
+    const stop = vi.fn()
+    resolveMic({ getTracks: () => [{ stop }] })
     await Promise.resolve()
+    await Promise.resolve()
+    expect(stop).toHaveBeenCalledOnce()
   })
 
   it('resolves concurrent multi-file uploads without clobbering latestRef and keeps inline queue edit open on failure', async () => {
@@ -970,6 +1181,7 @@ describe('Composer power-user i18n contract', () => {
       'Drop files to attach',
       'Dictate',
       'Stop dictation',
+      'Cancel dictation',
       'Transcribing…',
       'Delivery options',
       'Queue for next step',

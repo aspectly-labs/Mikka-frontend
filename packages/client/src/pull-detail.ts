@@ -149,6 +149,7 @@ export const pullDetail = o({
   head: strN,
   base: strN,
   headSha: strN,
+  baseSha: strNO,
   checks: nul(en(['SUCCESS', 'PENDING', 'FAILURE', 'ERROR', 'EXPECTED'])),
   mergeState: strN,
   reviewDecision: strN,

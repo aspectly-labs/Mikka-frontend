@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, type FactoryFlowData, type FactoryPendingQuestion } from '@mikka/client'
+import { Disclosure } from '@mikka/ui'
 import { Notice, useIntentKey } from './controls'
 import { DecisionCard, toDecisionPrompt } from './DecisionCard'
 import { currentFactoryQuestions, reviewVerdictLabels, type FactoryHandoffAction } from './FactoryProjection'
@@ -159,16 +160,10 @@ function planGroups(groups: Specification['sections']) {
   ))
 }
 
-export function SpecificationPreview({ plan }: { plan: Specification }) {
+function PlanContent({ plan }: { plan: NonNullable<Specification['previousRevision']>['plan'] }) {
   const { t } = useTranslation('factory')
   return (
-    <section
-      key={plan.digest}
-      data-slot="specification-preview"
-      aria-label={t('Plan')}
-      tabIndex={0}
-      className="message capy-scroll flex max-h-80 min-w-0 w-full flex-col gap-2 overscroll-contain py-1 text-sm wrap-anywhere"
-    >
+    <>
       {plan.title && (
         <h3 className="font-semibold" dir="auto">
           {plan.title}
@@ -184,6 +179,37 @@ export function SpecificationPreview({ plan }: { plan: Specification }) {
           {planGroups(plan.criteria)}
         </>
       )}
+    </>
+  )
+}
+
+export function SpecificationPreview({ plan }: { plan: Specification }) {
+  const { t } = useTranslation('factory')
+  const previous = plan.previousRevision
+  return (
+    <section
+      key={plan.runId}
+      data-slot="specification-preview"
+      aria-label={t('Plan')}
+      tabIndex={0}
+      className="message capy-scroll flex max-h-80 min-w-0 w-full flex-col gap-2 overscroll-contain py-1 text-sm wrap-anywhere"
+    >
+      {previous && (
+        <>
+          <Disclosure trigger={t('Previous plan and feedback')}>
+            <div className="flex min-w-0 flex-col gap-2 border-l pl-3">
+              <h3 className="text-xs font-medium text-muted-foreground">{t('Your feedback')}</h3>
+              <p className="whitespace-pre-wrap" dir="auto">
+                {previous.feedback}
+              </p>
+              <h3 className="text-xs font-medium text-muted-foreground">{t('Previous plan')}</h3>
+              <PlanContent plan={previous.plan} />
+            </div>
+          </Disclosure>
+          <h3 className="border-t pt-2 text-xs font-medium text-muted-foreground">{t('Revised plan')}</h3>
+        </>
+      )}
+      <PlanContent plan={plan} />
     </section>
   )
 }

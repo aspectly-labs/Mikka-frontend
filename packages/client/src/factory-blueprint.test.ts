@@ -218,6 +218,13 @@ describe('factory blueprint & workers client contract', () => {
     expect((init.headers as Record<string, string>)['X-Mikka-Api-Version']).toBe('1')
   })
 
+  it('preserves the Bot target on a runless answer', () => {
+    const homeBotId = '88888888-8888-4888-8888-888888888888'
+    const entry = { ...SAMPLE_BLUEPRINTS_RESPONSE.recentRuns[0], homeBotId, issueId: null, workerId: null }
+    const graph = factoryBlueprintsData.parse({ ...SAMPLE_BLUEPRINTS_RESPONSE, recentRuns: [entry] })
+    expect(graph.recentRuns[0].homeBotId).toBe(homeBotId)
+  })
+
   it('rejects malformed blueprint, stageRun, and worker payloads at the Zod boundary', () => {
     expect(
       factoryBlueprintsData.safeParse({

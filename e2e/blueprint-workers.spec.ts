@@ -216,6 +216,7 @@ async function setupWorkspace(
   opts?: {
     failBlueprints?: boolean
     onboarding?: boolean
+    noLive?: boolean
     noDevices?: boolean
     localOnly?: boolean
     localLogin?: boolean
@@ -297,6 +298,7 @@ async function setupWorkspace(
       })
     }
     if (path.endsWith('/live/ticket')) {
+      if (opts?.noLive) return route.fulfill({ json: { url: null, protocol: null, expiresAt: null } })
       return route.fulfill({
         json: {
           url: 'ws://' + new URL(req.url()).host + '/live/test',
@@ -511,7 +513,16 @@ async function setupWorkspace(
     await expect.poll(() => sockets.size).toBeGreaterThan(0)
     for (const socket of sockets) socket.send(JSON.stringify({ kind: 'device_list', id: USER_ID, rev: 1 }))
   }
-  return { workerRequests, consoleErrors, pageErrors, pausePlan, replaceAgent, personalWorkers, sockets }
+  return {
+    workerRequests,
+    consoleErrors,
+    pageErrors,
+    pausePlan,
+    replaceAgent,
+    personalWorkers,
+    sockets,
+    devices,
+  }
 }
 
 async function assertCleanA11y(page: Page) {
@@ -799,15 +810,19 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   expect(await view.innerText()).not.toMatch(/\bruns?\b/i)
 
   // Dark mode WCAG 2.2 AA check on Diagram
-  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/)
   await assertCleanA11y(page)
-  await page.evaluate(() => document.documentElement.classList.remove('dark'))
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
 
   // Switch to Definition YAML mode via floating top-right switcher
   await view.getByRole('radio', { name: 'Definition' }).click()
   const def = view.locator('[data-slot="blueprint-definition"]')
   await expect(def).toContainText('core.yaml')
   await expect(def).toContainText('specVersion: 0.2.0')
+  await def.getByRole('button', { name: 'Copy YAML' }).press('Tab')
+  await expect(def.getByRole('region', { name: 'Definition' })).toBeFocused()
   await assertCleanA11y(page)
 
   // Narrow mobile viewport (390x844): inspector collapses so canvas stays full-width, and opens as overlay
@@ -1001,7 +1016,16 @@ async function chooseRoute(page: Page, machine: string, agent: string, model: st
   if (effort) await choose('Reasoning effort', effort)
 }
 
-test('First sign-in guides each worker independently, resumes setup and leaves Eve read-only', async ({
+async function expectOnlySetup(page: Page) {
+  await expect(
+    page.locator(
+      '[data-slot="factory-rail"],[data-slot="composer"],[data-slot="inbox-layout"],[data-slot="workers-panel"],.settings-shell',
+    ),
+  ).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Workspace tabs' })).toHaveCount(0)
+}
+
+test('First sign-in requires each worker before opening the requested page and leaves Eve read-only', async ({
   page,
 }) => {
   test.slow()
@@ -1031,10 +1055,10 @@ test('First sign-in guides each worker independently, resumes setup and leaves E
   expect(earlyRequests).toEqual([])
   await expect(setup).toContainText('0/3')
   await expect(page).not.toHaveURL(/section=workers/)
-  await setup.getByRole('button', { name: 'Set up Planner' }).click()
+  await expectOnlySetup(page)
   const detail = page.locator('[data-slot="worker-builtin-detail"]')
-  const save = detail.getByRole('button', { name: 'Save', exact: true })
-  await expect(detail.getByRole('heading', { name: 'Planner' })).toBeInViewport()
+  const save = detail.getByRole('button', { name: /^Save and / })
+  await expect(detail.getByRole('heading', { name: 'Planner' })).toBeAttached()
   await expect(detail.getByRole('combobox', { name: 'Machine' })).toHaveText('Choose machine')
   await expect(detail.getByRole('combobox', { name: 'Agent' })).toBeDisabled()
   await expect(save).toBeDisabled()
@@ -1045,19 +1069,38 @@ test('First sign-in guides each worker independently, resumes setup and leaves E
   await page.getByRole('option', { name: 'Medium' }).click()
   await assertCleanA11y(page)
   await save.click()
-  await expect(detail.getByRole('heading', { name: 'Implementer' })).toBeInViewport()
+  await expect(detail.getByRole('heading', { name: 'Implementer' })).toBeAttached()
   await expect(setup).toContainText('1/3')
   await page.goto('/?view=inbox&factory=home')
-  await expect(setup.getByRole('button', { name: 'Set up Implementer' })).toBeVisible()
+  await expect(detail.getByRole('heading', { name: 'Implementer' })).toBeVisible()
+  await expect(setup).toContainText('1/3')
+  await expectOnlySetup(page)
   await expect(page).toHaveURL('/?view=inbox&factory=home')
-  await setup.getByRole('button', { name: 'Set up Implementer' }).click()
   await page.setViewportSize({ width: 390, height: 844 })
+  await setup.getByRole('button', { name: 'Change planner' }).click()
+  await expect(detail.getByRole('heading', { name: 'Planner' })).toBeAttached()
+  await expect(detail.getByRole('combobox', { name: 'Machine' })).toHaveText('Build Mac')
+  await expect(save).toHaveCount(0)
+  await expectOnlySetup(page)
+  await setup.getByRole('button', { name: 'Back to implementer' }).click()
+  await expect(detail.getByRole('heading', { name: 'Implementer' })).toBeAttached()
+  await expect(setup).toContainText('1/3')
+  expect(workerRequests).toHaveLength(1)
   await chooseRoute(page, 'Linux box', 'Claude Code', CLAUDE_A)
   await expect(detail.getByRole('combobox', { name: 'Reasoning effort' })).toHaveCount(0)
   await expect.poll(() => detail.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   await save.click()
-  await expect(detail.getByRole('heading', { name: 'Reviewer' })).toBeInViewport()
+  await expect(detail.getByRole('heading', { name: 'Reviewer' })).toBeAttached()
   await expect(setup).toContainText('2/3')
+  await expectOnlySetup(page)
+  await expect(save).toHaveText('Save and enter workspace')
+  await setup.getByRole('button', { name: 'Change implementer' }).click()
+  await setup.getByRole('button', { name: 'Change planner' }).click()
+  await expect(detail.getByRole('heading', { name: 'Planner' })).toBeAttached()
+  await expectOnlySetup(page)
+  await setup.getByRole('button', { name: 'Back to reviewer' }).click()
+  await expect(setup).toContainText('2/3')
+  expect(workerRequests).toHaveLength(2)
   await chooseRoute(page, 'Mikka Cloud', 'Codex', GPT_PLAN, 'Low')
   await detail.getByRole('combobox', { name: 'Worker model' }).click()
   await expect(page.getByRole('option')).toHaveText([GPT_PLAN])
@@ -1087,11 +1130,14 @@ test('First sign-in guides each worker independently, resumes setup and leaves E
       },
     ],
   ])
+  await expect(page.locator('[data-slot="inbox-layout"]')).toBeVisible()
   await page.reload()
+  await expect(page.locator('[data-slot="inbox-layout"]')).toBeVisible()
+  await page.goto('/?view=settings&section=workers')
   await page.getByRole('button', { name: 'View Triager' }).click()
   await expect(detail).toContainText('Mikka answers')
   await expect(detail.getByRole('combobox')).toHaveCount(0)
-  await expect(save).toHaveCount(0)
+  await expect(detail.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Configure Implementer' }).click()
   await expect(detail.getByRole('combobox', { name: 'Machine' })).toHaveText('Linux box')
   await expect(setup).toHaveCount(0)
@@ -1111,12 +1157,15 @@ test('Switching workspaces discards an unsaved worker draft and loads the destin
   await page.getByRole('menuitem', { name: /Platform Team/ }).click()
   const setup = page.locator('[data-slot="worker-setup"]')
   await expect(setup).toContainText('0/3')
-  await expect(detail).toHaveCount(0)
-  await setup.getByRole('button', { name: 'Set up Planner' }).click()
-  await page.getByRole('button', { name: 'Configure Implementer' }).click()
+  await expectOnlySetup(page)
+  await expect(detail.getByRole('heading', { name: 'Planner' })).toBeVisible()
   await expect(detail.getByRole('combobox', { name: 'Machine' })).toHaveText('Choose machine')
   await expect(detail.getByRole('combobox', { name: 'Worker model' })).toHaveText('Choose model')
-  await expect(detail.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(detail.getByRole('button', { name: 'Save and continue' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Switch workspace', exact: true }).click()
+  await page.getByRole('menuitem', { name: /Aspectly Labs/ }).click()
+  await expect(page.locator('[data-slot="factory-rail"]')).toBeVisible()
+  await expect(setup).toHaveCount(0)
   expect(workerRequests).toEqual([])
 })
 
@@ -1131,17 +1180,117 @@ test('Worker setup links to devices and model accounts without assuming this ser
   await page.goto('/?view=settings&section=workers&worker=planner')
   const detail = page.locator('[data-slot="worker-builtin-detail"]')
   const setup = page.locator('[data-slot="worker-setup"]')
-  await expect(detail.getByRole('alert')).toContainText('Connect an online device')
-  await expect(detail.getByRole('combobox', { name: 'Machine' })).toBeDisabled()
+  await expect(setup).toContainText('0/3')
+  await expect(detail.getByRole('status')).toContainText('Connect a device')
+  await expect(detail.getByRole('combobox')).toHaveCount(0)
   await expect(detail).not.toContainText('Mikka Cloud')
-  await detail.getByRole('button', { name: 'Devices', exact: true }).click()
+  await detail.getByRole('button', { name: 'Connect device', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Add device' })).toBeVisible()
-  await setup.getByRole('button', { name: 'Set up Planner' }).click()
+  await expectOnlySetup(page)
+  await page.getByRole('button', { name: 'Back to worker setup' }).click()
   await detail.getByRole('button', { name: 'Open model settings' }).click()
-  await expect(page).toHaveURL(/section=models/)
+  await expect(page).toHaveURL('/?view=settings&section=workers&worker=planner')
   await expect(page.getByRole('heading', { name: 'Models and subscriptions' })).toBeVisible()
-  await setup.getByRole('button', { name: 'Set up Planner' }).click()
-  await expect(detail.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expectOnlySetup(page)
+  await page.getByRole('button', { name: 'Back to worker setup' }).click()
+  await expect(detail.getByRole('button', { name: /^Save/ })).toHaveCount(0)
+  await expect(detail.getByRole('status')).toContainText('Connect a device')
+  expect(workerRequests).toEqual([])
+})
+
+test('a local reviewer must use the selected implementer machine and can return to change it', async ({
+  page,
+}) => {
+  const { personalWorkers, workerRequests, sockets } = await setupWorkspace(page, { localOnly: true })
+  personalWorkers.find((w) => w.id === 'reviewer')!.routing = UNSET
+  await page.goto('/?view=automations')
+  const setup = page.locator('[data-slot="worker-setup"]')
+  const picker = setup.getByRole('combobox', { name: 'Machine' })
+  await expect(setup).toContainText('2/3')
+  await picker.click()
+  await expect(page.getByRole('option')).toHaveText(['Build Mac'])
+  await page.keyboard.press('Escape')
+  await setup.getByRole('button', { name: 'Change implementer' }).click()
+  await chooseRoute(page, 'Linux box', 'Claude Code', CLAUDE_A)
+  // A saved update from another window must not act as confirmation of this draft.
+  const implementer = personalWorkers.find((w) => w.id === 'implementer')!
+  implementer.version = (implementer.version ?? 1) + 1
+  await expect.poll(() => sockets.size).toBe(1)
+  const refreshed = page.waitForResponse(
+    (r) => r.request().method() === 'GET' && r.url().includes('/factory/workers?'),
+  )
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'workspace_settings', id: WORKSPACE.id }))
+  await refreshed
+  await expect(picker).toHaveText('Linux box')
+  await setup.getByRole('button', { name: 'Back to reviewer' }).click()
+  await setup.getByRole('button', { name: 'Change implementer' }).click()
+  await chooseRoute(page, 'Linux box', 'Claude Code', CLAUDE_A)
+  await setup.getByRole('button', { name: 'Save and continue' }).click()
+  await expect(setup.getByRole('heading', { name: 'Reviewer' })).toBeAttached()
+  await picker.click()
+  await expect(page.getByRole('option')).toHaveText(['Linux box'])
+  await page.keyboard.press('Escape')
+  await expectOnlySetup(page)
+  expect(workerRequests).toHaveLength(1)
+})
+
+test('Worker setup can refresh a new device when live updates are unavailable', async ({ page }) => {
+  const { devices, workerRequests } = await setupWorkspace(page, {
+    onboarding: true,
+    noLive: true,
+    localOnly: true,
+  })
+  for (const device of devices) device.online = false
+  await page.goto('/?view=inbox')
+  const setup = page.locator('[data-slot="worker-setup"]')
+  await expect(setup.getByRole('button', { name: 'Connect device', exact: true })).toBeVisible()
+  const status = page.getByRole('status').filter({ hasText: 'Live updates are unavailable' })
+  await expect(status).toBeVisible()
+  devices[0].online = true
+  await status.getByRole('button', { name: 'Refresh' }).click()
+  await expect(setup.getByRole('combobox', { name: 'Machine' })).toBeVisible()
+  await expect(setup).toContainText('0/3')
+  await expectOnlySetup(page)
+  expect(workerRequests).toEqual([])
+})
+
+test('an offline machine retains its saved assignments without repeating onboarding', async ({ page }) => {
+  const { workerRequests } = await setupWorkspace(page, { noDevices: true })
+  await page.goto('/?view=inbox')
+  await expect(page.locator('[data-slot="inbox-layout"]')).toBeVisible()
+  await expect(page.locator('[data-slot="worker-setup"]')).toHaveCount(0)
+  expect(workerRequests).toEqual([])
+})
+
+test('a saved offline machine remains named when revisiting an earlier step', async ({ page }) => {
+  const { personalWorkers, devices, workerRequests } = await setupWorkspace(page, { localOnly: true })
+  personalWorkers.find((w) => w.id === 'reviewer')!.routing = UNSET
+  for (const device of devices) device.online = false
+  await page.goto('/?view=inbox')
+  const setup = page.locator('[data-slot="worker-setup"]')
+  await setup.getByRole('button', { name: 'Change implementer' }).click()
+  await expect(setup.getByRole('combobox', { name: 'Machine' })).toHaveText('Build Mac · Offline')
+  await expect(setup.getByRole('combobox', { name: 'Worker model' })).toHaveText('gpt-5')
+  await expect(setup.getByRole('button', { name: 'Save and continue' })).toHaveCount(0)
+  await expect(setup.getByRole('alert')).toHaveText('Connect a device or choose another machine.')
+  await setup.getByRole('button', { name: 'Back to reviewer' }).click()
+  await expectOnlySetup(page)
+  expect(workerRequests).toEqual([])
+})
+
+test('a partial worker list cannot unlock a deep link', async ({ page }) => {
+  const { personalWorkers, workerRequests } = await setupWorkspace(page)
+  const removed = personalWorkers.splice(
+    personalWorkers.findIndex((w) => w.id === 'reviewer'),
+    1,
+  )
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await expect(page.getByRole('alert')).toContainText('Required workers are missing')
+  await expectOnlySetup(page)
+  personalWorkers.push(...removed)
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.locator('[data-slot="factory-rail"]')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(THREAD_ID))
   expect(workerRequests).toEqual([])
 })
 
@@ -1435,8 +1584,7 @@ test('multiple workers per role keep independent routes and replace unavailable 
   page,
 }) => {
   test.slow()
-  const { workerRequests, personalWorkers } = await setupWorkspace(page, { onboarding: true })
-  personalWorkers.find((w) => w.id === 'reviewer')!.routing = REVIEWER
+  const { workerRequests, personalWorkers } = await setupWorkspace(page)
   const other = personalWorkers.find((w) => w.id === EXISTING_CUSTOM_ID)!
   personalWorkers.push(
     {
@@ -1458,7 +1606,8 @@ test('multiple workers per role keep independent routes and replace unavailable 
   const planner = defaults.getByRole('combobox', { name: 'Default planner' })
   const implementer = defaults.getByRole('combobox', { name: 'Default implementer' })
   const commit = defaults.getByRole('button', { name: 'Save default' })
-  await expect(setup).toContainText('1/3')
+  await expect(panel).toBeVisible()
+  await expect(setup).toHaveCount(0)
   await panel.getByRole('button', { name: 'New worker' }).click()
   await role.press('Enter')
   await expect(page.getByRole('option')).toHaveText(['Planner', 'Implementer'])
@@ -1510,13 +1659,16 @@ test('multiple workers per role keep independent routes and replace unavailable 
   await expect(planner).toHaveText('Unavailable')
   await expect(commit).toBeDisabled()
   await page.goto('/?view=factory')
-  await expect(setup).toContainText('The default Planner is unavailable.')
-  await setup.getByRole('button', { name: 'Configure workers' }).click()
+  const warning = page.locator('[data-slot="assignment-warning"]')
+  await expect(warning).toContainText('The default Planner is unavailable.')
+  await expect(setup).toHaveCount(0)
+  await warning.getByRole('button', { name: 'Configure workers' }).click()
   await expect(panel.locator('[data-slot="worker-builtin-detail"]')).toHaveCount(0)
   await planner.click()
   await expect(page.getByRole('option')).toHaveText(['Builtin', 'Design planner'])
   await page.getByRole('option', { name: 'Design planner' }).click()
   await commit.click()
+  await expect(warning).toHaveCount(0)
   await expect(setup).toHaveCount(0)
   await expect(implementer).toHaveText('Docs Helper')
 })
@@ -1692,18 +1844,29 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
   await expect(dialog).toBeVisible()
   expect(await dialog.innerText()).not.toMatch(/[\u4e00-\u9fff]/)
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible()
+  const cancelArchive = dialog.getByRole('button', { name: 'Cancel' })
+  await expect(cancelArchive).toBeVisible()
+  await expect(page.locator('form').getByRole('dialog')).toHaveCount(0)
+  const beforeCancel = workerRequests.length
+  await cancelArchive.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Archive worker' })).toBeVisible()
+  expect(workerRequests).toHaveLength(beforeCancel)
+  await panel.getByRole('button', { name: 'Archive worker' }).click()
   await dialog.getByRole('button', { name: 'Archive', exact: true }).click()
 
   await expect(panel.getByText('Security Auditor')).toHaveCount(0)
+  expect(workerRequests.slice(beforeCancel).map((r) => r.method)).toEqual(['DELETE'])
   const delReq = workerRequests.find((r) => r.method === 'DELETE')
   expect(delReq?.body).toEqual({ version: 1 })
   expect(delReq?.headers['idempotency-key']).toBeTruthy()
 
   await assertCleanA11y(page)
-  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/)
   await assertCleanA11y(page)
-  await page.evaluate(() => document.documentElement.classList.remove('dark'))
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
   expect(consoleErrors).toEqual([])
   expect(pageErrors).toEqual([])
 })

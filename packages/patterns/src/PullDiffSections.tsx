@@ -337,9 +337,9 @@ export function PullChecksSection({ detail }: { detail: C.PullDetail }) {
 
 export function PullDiffSection(p: { scope: string; detail: C.PullDetail; active: boolean }) {
   const { t } = useTranslation('inspector')
-  const { repo, number, headSha, base } = p.detail
+  const { repo, number, headSha, base, baseSha } = p.detail
   const q = useQuery({
-    queryKey: [p.scope, 'pullFiles', repo, number, headSha, base],
+    queryKey: [p.scope, 'pullFiles', repo, number, headSha, base, baseSha ?? null],
     queryFn: ({ signal }) => api.pullFiles(repo, number, signal),
     enabled: p.active && isValidHeadSha(headSha),
     retry: false,
@@ -349,6 +349,7 @@ export function PullDiffSection(p: { scope: string; detail: C.PullDetail; active
     result &&
     (result.head.sha !== headSha ||
       (base !== null && result.base.ref !== base) ||
+      Boolean(baseSha && result.base.sha !== baseSha) ||
       (!result.moreFiles && result.changes.files.length !== p.detail.changedFiles))
   const files = useMemo(
     () =>

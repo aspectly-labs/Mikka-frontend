@@ -72,6 +72,7 @@ function WorkComposerDock({
       <AgentSteeringBar
         items={queue.items}
         onSteerNow={queue.onSteerNow}
+        onMove={queue.onMove}
         onEdit={queue.onEdit}
         onCancel={queue.onCancel}
         onClearAll={queue.onClearAll}
@@ -138,17 +139,12 @@ export function WorkComposer({
   const online = useComposerOnline()
   const pane = useConversationPane()
   const { thread } = view
-  const { action, alternateAction, stopTarget } = state
+  const { action, alternateAction, stopTarget, mutationKey, invalidateFactory } = state
   const [, sending, reply, stop, submitReply] = state.mutations
-  const queue = useThreadQueue(
-    account,
-    view.delivery ? view : undefined,
-    state.mutationKey,
-    state.invalidateFactory,
-  )
-  const slash = useThreadSlashActions(scope, account, view, state.invalidateFactory)
-  const target = view.foreman?.target === 'foreman' ? (view.thread.detail.botId ?? undefined) : undefined
+  const queue = useThreadQueue(account, view.delivery ? view : undefined, mutationKey, invalidateFactory)
+  const slash = useThreadSlashActions(scope, account, view, invalidateFactory)
   const isForemanTarget = view.foreman?.target === 'foreman'
+  const target = isForemanTarget ? (thread.detail.botId ?? undefined) : undefined
   const choice = draft.foremanModel ?? (view.foreman?.turnId ? (view.foreman.choice ?? null) : undefined)
   const menu = useForemanMenu(scope, account.workspace.id, target, {
     choice,
@@ -158,9 +154,9 @@ export function WorkComposer({
   const firstChoice = target && view.foreman?.turnId === null ? menu.picked : undefined
   useDraftDefaults({ draft, update }, firstChoice)
   const { edit: change, review } = replyDraft(draft, threadReplyTarget(view), reply.error, (patch) => {
-    reply.reset()
-    stop.reset()
-    queue.change.reset()
+    if (!reply.isPending) reply.reset()
+    if (!stop.isPending) stop.reset()
+    if (!queue.change.isPending) queue.change.reset()
     slash.clearStatus()
     update({ foremanModel: draft.foremanModel ?? firstChoice, ...patch })
   })
@@ -211,7 +207,8 @@ export function WorkComposer({
           onSelectStep={pane.selectWorkerStep}
         />
       }
-      disabled={sending || stop.isPending || thread.stopping}
+      disabled={sending && !!draft.submissionId}
+      controlsDisabled={sending || stop.isPending || thread.stopping}
       stop={stopTarget ? () => (queue.change.reset(), stop.mutate(stopTarget)) : undefined}
       model={
         <WorkComposerModels

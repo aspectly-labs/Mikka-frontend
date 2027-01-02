@@ -38,6 +38,7 @@ export const WORKSPACE_ERROR_MESSAGES = {
   workspace_checkout_unavailable: 'Sandbox is offline.',
   workspace_path_unavailable: 'Request declined. Check your input and try again.',
   workspace_snapshot_unavailable: 'This action conflicts with the current state. Check and try again.',
+  workspace_version_conflict: 'File changed since preview. Refresh and try again.',
   workspace_git_revert_conflict: 'File changed since preview. Refresh and try again.',
   workspace_git_revert_unsupported: 'This action is unavailable in the current stage. Refresh to confirm.',
   workspace_git_restore_conflict: 'Checkpoint conflicts with current changes.',

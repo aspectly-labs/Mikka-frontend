@@ -111,7 +111,7 @@ export function McpDrawerNameDeleteFooter(p: {
         <ConfirmActionModal
           slot={p.slot}
           title={t('Delete {{name}}', { name: p.currentName })}
-          description={t('Deleting unbinds this MCP from all environments.')}
+          description={t('This removes the server and its saved credentials.')}
           confirmLabel={t('Confirm delete')}
           pendingLabel={t('Deleting…', { ns: 'planning' })}
           isPending={p.deletePending}
@@ -244,7 +244,9 @@ function PersonalMcpGroup({
                     <StatusPill tone="neutral">{t('Personal only')}</StatusPill>
                   </div>
                   <span className="text-xs text-muted-foreground wrap-anywhere">
-                    {(srv.url ?? t('Local command')) + ' · ' + srv.transport.toUpperCase()}
+                    {(srv.transport === 'stdio' ? t('Local command') : srv.url) +
+                      ' · ' +
+                      srv.transport.toUpperCase()}
                   </span>
                 </div>
               </div>
