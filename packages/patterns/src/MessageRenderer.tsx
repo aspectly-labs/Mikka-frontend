@@ -202,6 +202,8 @@ type MessageProps = {
   retryDisabled?: boolean
   onFork?: () => void
   forkDisabled?: boolean
+  onBranch?: () => void
+  branchDisabled?: boolean
   onRestoreCheckpoint?: () => void
   restoreDisabled?: boolean
   linkUrl?: string
@@ -235,6 +237,60 @@ function PersonText({ message, allowInteractive }: { message: string; allowInter
   )
 }
 
+function PersonMessage({
+  item,
+  imageScope,
+  allowInteractive,
+  onFork,
+  forkDisabled,
+  onBranch,
+  branchDisabled,
+}: Pick<
+  MessageProps,
+  'item' | 'imageScope' | 'allowInteractive' | 'onFork' | 'forkDisabled' | 'onBranch' | 'branchDisabled'
+>) {
+  const { t } = useTranslation('threads')
+  return (
+    <ChatMessage align="end">
+      <MessageContent>
+        <Bubble align="end" variant="muted">
+          <BubbleContent>
+            {item.quote && <QuotePreview quote={item.quote} />}
+            {!!item.images &&
+              (item.id && imageScope
+                ? Array.from({ length: item.images }, (_, i) => (
+                    <MessageImage
+                      key={item.id + ':' + i}
+                      scope={imageScope}
+                      message={item.id!}
+                      index={i}
+                      alt={t('Image {{index}}', { index: i + 1 })}
+                    />
+                  ))
+                : t('Images × {{count, number}}', { count: item.images }) + '\n')}
+            <PersonText message={item.text} allowInteractive={allowInteractive ?? true} />
+            {item.pending && <small> · {t('Queued')}</small>}
+          </BubbleContent>
+        </Bubble>
+        {(onFork || onBranch) && (
+          <div
+            data-slot="person-message-actions"
+            className="flex justify-end opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 pointer-coarse:opacity-100"
+          >
+            <MessageActions
+              text=""
+              onFork={onFork}
+              forkDisabled={forkDisabled}
+              onBranch={onBranch}
+              branchDisabled={branchDisabled}
+            />
+          </div>
+        )}
+      </MessageContent>
+    </ChatMessage>
+  )
+}
+
 export function MessageRenderer({
   item,
   imageScope,
@@ -249,6 +305,8 @@ export function MessageRenderer({
   retryDisabled,
   onFork,
   forkDisabled,
+  onBranch,
+  branchDisabled,
   onRestoreCheckpoint,
   restoreDisabled,
   linkUrl,
@@ -256,37 +314,15 @@ export function MessageRenderer({
   const { t } = useTranslation('threads')
   if (item.from === 'person') {
     return (
-      <ChatMessage align="end">
-        <MessageContent>
-          <Bubble align="end" variant="muted">
-            <BubbleContent>
-              {item.quote && <QuotePreview quote={item.quote} />}
-              {!!item.images &&
-                (item.id && imageScope
-                  ? Array.from({ length: item.images }, (_, i) => (
-                      <MessageImage
-                        key={item.id + ':' + i}
-                        scope={imageScope}
-                        message={item.id!}
-                        index={i}
-                        alt={t('Image {{index}}', { index: i + 1 })}
-                      />
-                    ))
-                  : t('Images × {{count, number}}', { count: item.images }) + '\n')}
-              <PersonText message={item.text} allowInteractive={allowInteractive} />
-              {item.pending && <small> · {t('Queued')}</small>}
-            </BubbleContent>
-          </Bubble>
-          {onFork && (
-            <div
-              data-slot="person-message-actions"
-              className="flex justify-end opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 pointer-coarse:opacity-100"
-            >
-              <MessageActions text="" onFork={onFork} forkDisabled={forkDisabled} />
-            </div>
-          )}
-        </MessageContent>
-      </ChatMessage>
+      <PersonMessage
+        item={item}
+        imageScope={imageScope}
+        allowInteractive={allowInteractive}
+        onFork={onFork}
+        forkDisabled={forkDisabled}
+        onBranch={onBranch}
+        branchDisabled={branchDisabled}
+      />
     )
   }
 
@@ -311,7 +347,7 @@ export function MessageRenderer({
   const parts: readonly MessagePart[] = item.parts ?? (item.text ? [{ type: 'text', text: item.text }] : [])
   const keyPrefix = item.streamId ?? item.id ?? item.delivery?.turnRunId ?? 'msg'
   const showFooter = Boolean(
-    item.text || onRetry || linkUrl || onFork || onRestoreCheckpoint || item.modelLabel,
+    item.text || onRetry || linkUrl || onFork || onBranch || onRestoreCheckpoint || item.modelLabel,
   )
   return (
     <article data-slot="message-turn" aria-label={name} className="message-turn min-w-0">
@@ -343,6 +379,8 @@ export function MessageRenderer({
                 retryDisabled={retryDisabled}
                 onFork={onFork}
                 forkDisabled={forkDisabled}
+                onBranch={onBranch}
+                branchDisabled={branchDisabled}
                 onRestoreCheckpoint={onRestoreCheckpoint}
                 restoreDisabled={restoreDisabled}
                 linkUrl={linkUrl}

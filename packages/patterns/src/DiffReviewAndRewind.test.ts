@@ -57,7 +57,11 @@ import { DiffFileRevertModal } from './DiffFileRevertModal'
 import { DiffFileContent, DiffViewPresentation } from './DiffViewer'
 import { MessageActions } from './MessageActions'
 import { MessageRenderer } from './MessageRenderer'
-import { resolveTurnCheckpointTarget, resolveTurnForkTarget } from './threadTurnTargets'
+import {
+  resolveTurnBranchTarget,
+  resolveTurnCheckpointTarget,
+  resolveTurnForkTarget,
+} from './threadTurnTargets'
 
 const RUN_ID = '11111111-1111-4111-8111-111111111111'
 const TURN_RUN_ID = '22222222-2222-4222-8222-222222222222'
@@ -532,9 +536,10 @@ describe('DiffViewer interactive line context, expand divider, and review batch 
 })
 
 describe('Thread turn quote & checkpoint restore targets and message action controls', () => {
-  const ownedThread: Pick<Detail['thread'], 'ownedByCurrentUser' | 'latestRunId'> = {
+  const ownedThread: Pick<Detail['thread'], 'ownedByCurrentUser' | 'latestRunId' | 'threadId'> = {
     ownedByCurrentUser: true,
     latestRunId: RUN_ID,
+    threadId: RUN_ID,
   }
   const repo = { repoId: REPO_ID, workspaceId: WORKSPACE_ID }
 
@@ -550,6 +555,32 @@ describe('Thread turn quote & checkpoint restore targets and message action cont
     expect(resolveTurnForkTarget({ ...item, text: '  ' }, ownedThread)).toBeNull()
     expect(resolveTurnForkTarget({ id: RUN_ID, text: 'Initial prompt' }, ownedThread)).toBeNull()
     expect(resolveTurnForkTarget({ id: TURN_RUN_ID + ':0', text: 'Reply' }, ownedThread)).toBeNull()
+  })
+
+  it('branches only from owned, settled, non-empty items with a valid branchAnchor', () => {
+    const anchor = { kind: 'foreman_turn' as const, attemptId: MSG_ID }
+    expect(
+      resolveTurnBranchTarget({ text: '  Compare   architectures  ', branchAnchor: anchor }, ownedThread),
+    ).toEqual({
+      threadId: RUN_ID,
+      anchor,
+      excerpt: 'Compare architectures',
+    })
+    expect(
+      resolveTurnBranchTarget({ text: 'Long ' + 'x'.repeat(150), branchAnchor: anchor }, ownedThread)
+        ?.excerpt,
+    ).toHaveLength(140)
+    expect(
+      resolveTurnBranchTarget(
+        { text: 'Owned text', branchAnchor: anchor },
+        { ownedByCurrentUser: false, threadId: RUN_ID },
+      ),
+    ).toBeNull()
+    expect(
+      resolveTurnBranchTarget({ text: 'Pending text', branchAnchor: anchor, pending: true }, ownedThread),
+    ).toBeNull()
+    expect(resolveTurnBranchTarget({ text: '   ', branchAnchor: anchor }, ownedThread)).toBeNull()
+    expect(resolveTurnBranchTarget({ text: 'No anchor' }, ownedThread)).toBeNull()
   })
 
   it('exposes checkpoint restore only when owned, live repo is online, and turn/run has checkpoint evidence', () => {
@@ -587,26 +618,34 @@ describe('Thread turn quote & checkpoint restore targets and message action cont
     expect(resolveTurnCheckpointTarget({ from: 'person' }, ownedThread, repo, true)).toBeNull()
   })
 
-  it('renders Quote in new thread and Restore checkpoint buttons in MessageActions and hover/focus quote bar on user turns', () => {
+  it('renders Branch from here, Quote in new thread, and Restore checkpoint buttons in MessageActions and user/assistant turns', () => {
     const onFork = vi.fn()
+    const onBranch = vi.fn()
     const onRestore = vi.fn()
     const actionsTree = MessageActions({
       text: 'Reply text',
       onFork,
+      onBranch,
       onRestoreCheckpoint: onRestore,
     })
     const actionEls: ElementNode[] = []
     walkTree(actionsTree, (el) => actionEls.push(el))
+    const branchBtn = actionEls.find(
+      (el) => el.type === Button && el.props?.['aria-label'] === 'Branch from here',
+    )
     const forkBtn = actionEls.find(
       (el) => el.type === Button && el.props?.['aria-label'] === 'Quote in new thread',
     )
     const restoreBtn = actionEls.find(
       (el) => el.type === Button && el.props?.['aria-label'] === 'Restore checkpoint',
     )
+    expect(branchBtn).toBeDefined()
     expect(forkBtn).toBeDefined()
     expect(restoreBtn).toBeDefined()
+    ;(branchBtn?.props?.onClick as (() => void) | undefined)?.()
     ;(forkBtn?.props?.onClick as (() => void) | undefined)?.()
     ;(restoreBtn?.props?.onClick as (() => void) | undefined)?.()
+    expect(onBranch).toHaveBeenCalledTimes(1)
     expect(onFork).toHaveBeenCalledTimes(1)
     expect(onRestore).toHaveBeenCalledTimes(1)
 
@@ -614,7 +653,7 @@ describe('Thread turn quote & checkpoint restore targets and message action cont
     const userMsgTree = MessageRenderer({
       name: 'Mikka',
       item: { id: MSG_ID, from: 'person', text: 'Try refactor', tools: [] },
-      onFork,
+      onBranch,
     })
     const userEls: ElementNode[] = []
     walkTree(userMsgTree, (el) => userEls.push(el))
@@ -633,6 +672,10 @@ describe('Diff review and rewind i18n contract (en + zh-CN)', () => {
     expect(i18n.t('{{count, number}} conflicts', { ns: 'threads', count: 1 })).toBe('1 conflict')
     expect(i18n.t('{{count, number}} conflicts', { ns: 'threads', count: 2 })).toBe('2 conflicts')
     expect(i18n.t('Quote in new thread', { ns: 'threads' })).toBe('Quote in new thread')
+    expect(i18n.t('Branch from here', { ns: 'threads' })).toBe('Branch from here')
+    expect(i18n.t('Continue from here…', { ns: 'threads' })).toBe('Continue from here…')
+    expect(i18n.t('Branch', { ns: 'threads' })).toBe('Branch')
+    expect(i18n.t('Branching…', { ns: 'threads' })).toBe('Branching…')
     expect(i18n.t('Restore checkpoint', { ns: 'threads' })).toBe('Restore checkpoint')
     expect(i18n.t('Delete/modify conflict', { ns: 'threads' })).toBe('Delete/modify conflict')
 
@@ -641,8 +684,13 @@ describe('Diff review and rewind i18n contract (en + zh-CN)', () => {
     expect(i18n.t('Send review to Agent', { ns: 'inspector' })).toBe('发送评审给 Agent')
     expect(i18n.t('Revert file', { ns: 'inspector' })).toBe('还原文件')
     expect(i18n.t('Quote in new thread', { ns: 'threads' })).toBe('在新线程中引用')
+    expect(i18n.t('Branch from here', { ns: 'threads' })).toBe('从此处分支')
+    expect(i18n.t('Continue from here…', { ns: 'threads' })).toBe('从这里继续…')
+    expect(i18n.t('Branch', { ns: 'threads' })).toBe('创建分支')
+    expect(i18n.t('Branching…', { ns: 'threads' })).toBe('正在创建分支…')
     expect(i18n.t('Restore checkpoint', { ns: 'threads' })).toBe('恢复检查点')
     expect(i18n.t('Delete/modify conflict', { ns: 'threads' })).toBe('删除与修改冲突')
     expect(i18n.t('Quote in new thread', { ns: 'threads' })).not.toContain('会话')
+    expect(i18n.t('Branch from here', { ns: 'threads' })).not.toContain('会话')
   })
 })

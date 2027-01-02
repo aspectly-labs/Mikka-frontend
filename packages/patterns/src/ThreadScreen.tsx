@@ -16,7 +16,12 @@ import { WorkerRunTimeline } from './WorkerTimeline'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 import { Notice, type DiffView } from './controls'
 import { ThreadMessage, ThreadStreamStatus } from './ThreadMessageRow'
-import { resolveTurnCheckpointTarget, resolveTurnForkTarget, useThreadTurnActions } from './threadTurnTargets'
+import {
+  resolveTurnBranchTarget,
+  resolveTurnCheckpointTarget,
+  resolveTurnForkTarget,
+  useThreadTurnActions,
+} from './threadTurnTargets'
 import { useWorkThread, type WorkThreadState } from './useWorkThread'
 
 const WorkComposer = lazy(() => import('./WorkComposer'))
@@ -104,6 +109,7 @@ function renderThreadMessageList(
             </ConversationItem>
           )
         const forkTarget = resolveTurnForkTarget(item, thread)
+        const branchTarget = resolveTurnBranchTarget(item, thread)
         const checkpointTarget = resolveTurnCheckpointTarget(
           item,
           thread,
@@ -118,6 +124,7 @@ function renderThreadMessageList(
               thread={thread}
               diffView={resolvedDiffView}
               onFork={forkTarget ? () => turnActions.setForkTarget(forkTarget) : undefined}
+              onBranch={branchTarget ? () => turnActions.setBranchTarget(branchTarget) : undefined}
               onRestoreCheckpoint={
                 checkpointTarget ? () => turnActions.setRestoreTarget(checkpointTarget) : undefined
               }
@@ -222,7 +229,10 @@ function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
           </>
         }
       />
-      {(turnActions.forkTarget || turnActions.restoreTarget || turnActions.restored) && (
+      {(turnActions.forkTarget ||
+        turnActions.branchTarget ||
+        turnActions.restoreTarget ||
+        turnActions.restored) && (
         <Suspense fallback={null}>
           <ThreadTurnOverlays
             scope={scope}

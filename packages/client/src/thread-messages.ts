@@ -5,11 +5,20 @@ import { extractCardEnvelope, type CardEnvelope } from './thread-card-envelope'
 
 export type { CardEnvelope }
 
+export type ThreadBranchAnchor =
+  | { kind: 'foreman_turn'; attemptId: string }
+  | { kind: 'worker_message'; messageId: string }
+  | { kind: 'worker_run'; runId: string }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const isUuid = (value?: string): value is string => Boolean(value && UUID_RE.test(value))
+
 type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
   parts?: MessagePart[]
   quoteSourceRunId?: string
+  branchAnchor?: ThreadBranchAnchor
   foreman?: boolean
   childThreadId?: string
 }
@@ -129,7 +138,13 @@ function runOf(id?: string) {
 function foremanMessages(view: Detail) {
   const turns: { at: string; row: Item }[] = []
   for (const turn of view.foreman?.turns ?? []) {
-    turns.push({ at: turn.at, row: { id: turn.id, from: 'person', text: turn.message, tools: [] } })
+    const branchAnchor: ThreadBranchAnchor | undefined = isUuid(turn.id)
+      ? { kind: 'foreman_turn', attemptId: turn.id }
+      : undefined
+    turns.push({
+      at: turn.at,
+      row: { id: turn.id, from: 'person', text: turn.message, tools: [], branchAnchor },
+    })
     if (turn.outcome === 'execution' && turn.childThreadId && turn.finishedAt) {
       turns.push({
         at: turn.finishedAt,
@@ -152,6 +167,7 @@ function foremanMessages(view: Detail) {
           text: turn.response,
           tools: [],
           modelLabel: turn.modelLabel,
+          branchAnchor,
         },
       })
   }
@@ -359,6 +375,10 @@ export function threadMessages(view: Detail) {
       rows.push({
         id: event.id,
         quoteSourceRunId: event.mine && !event.systemEvent ? (event.sourceRunId ?? undefined) : undefined,
+        branchAnchor:
+          event.mine && !event.systemEvent && isUuid(event.id)
+            ? { kind: 'worker_message', messageId: event.id }
+            : undefined,
         from: event.mine ? 'person' : 'event',
         text: event.mine ? event.text : event.author + ' · ' + event.text,
         tools: [],
@@ -395,6 +415,7 @@ export function threadMessages(view: Detail) {
           text: '',
           tools: [],
           modelLabel: !copied && run ? models.get(run) : undefined,
+          branchAnchor: !copied && isUuid(run) ? { kind: 'worker_run', runId: run } : undefined,
         }
         rows.push(last)
       }
@@ -402,7 +423,12 @@ export function threadMessages(view: Detail) {
       if (card) upsertCard(last, card)
       if (reasoning !== undefined) appendReasoningBlock(state, last, event, liveRun)
       if (content) appendTextBlock(state, last, event, liveRun)
-      if (event.delivery) last.delivery = event.delivery
+      if (event.delivery) {
+        last.delivery = event.delivery
+        if (!copied && !last.branchAnchor && isUuid(event.delivery.turnRunId)) {
+          last.branchAnchor = { kind: 'worker_run', runId: event.delivery.turnRunId }
+        }
+      }
       if (event.documents?.length) last.documents = event.documents
     }
   }
