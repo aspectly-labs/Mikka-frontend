@@ -90,7 +90,9 @@ export function Composer(props: ComposerProps) {
           </h1>
         </div>
       )}
-      {!!props.retryError && <Notice error={props.retryError} retry={online ? retrySend : undefined} />}
+      {!!props.retryError && (
+        <Notice sendFailure error={props.retryError} retry={online ? retrySend : undefined} />
+      )}
       {dock}
       {!ctrl.readOnly && review && (
         <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">

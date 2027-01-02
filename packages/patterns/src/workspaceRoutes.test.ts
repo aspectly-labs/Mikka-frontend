@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { isBlankDraft, selectedScope, workspaceRoute } from './workspaceRoutes'
+import { isBlankDraft } from './workspaceDrafts'
+import { selectedScope, workspaceRoute } from './workspaceRoutes'
 
 describe('workspace navigation', () => {
   const factory = '00000000-0000-4000-8000-000000000003'

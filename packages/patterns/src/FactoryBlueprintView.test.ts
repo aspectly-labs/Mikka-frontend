@@ -276,7 +276,8 @@ it('opens Bot home from a direct Blueprint answer and preserves its return targe
 })
 
 describe('stage worker bindings', () => {
-  it('keeps an unconfigured worker distinct from the Mikka foreman', () => {
+  it('keeps an unconfigured worker distinct from the Mikka foreman', async () => {
+    await i18n.loadLanguages('zh-CN')
     const worker = SAMPLE_WORKERS[1]!
     const translate = (key: string) => key
     const unconfigured = { ...worker, routing: SAMPLE_WORKERS[0].routing }

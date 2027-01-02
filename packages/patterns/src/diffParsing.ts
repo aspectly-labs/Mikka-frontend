@@ -13,6 +13,7 @@ export type ParsedDiffFile = {
   previousPath?: string | null
   status?: ChangedFile['status']
   binary?: boolean
+  patchUnavailable?: boolean
   url?: string
   additions: number
   deletions: number

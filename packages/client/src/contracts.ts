@@ -36,12 +36,14 @@ export const bot = z.object({
   visibility: z.optional(z.enum(['shared', 'private'])),
 })
 export type Bot = z.infer<typeof bot>
+const repositoryKeys = z.array(z.string().check(z.trim(), z.minLength(1)))
 export const environments = z.object({
   environments: z.array(
     z.object({
       id: z.uuid(),
       name: z.string(),
-      repositoryKeys: z.array(z.string()),
+      repositoryKeys,
+      configuredRepositoryKeys: z.optional(repositoryKeys),
     }),
   ),
 })
@@ -60,8 +62,13 @@ export type ThreadStart = {
   foremanModel?: { id: string; effort?: string }
   repositoryKey?: string
 } & (
-  | { surface?: undefined; expectedUnavailableDeviceId?: string; attachmentDraftId?: string }
-  | { surface: 'bot'; expectedUnavailableDeviceId?: never }
+  | {
+      surface?: undefined
+      expectedUnavailableDeviceId?: string
+      attachmentDraftId?: string
+      repositoryKeys?: string[]
+    }
+  | { surface: 'bot'; expectedUnavailableDeviceId?: never; attachmentDraftId?: never; repositoryKeys?: never }
 )
 
 export type ToolCall = {
@@ -127,6 +134,15 @@ const chatItem = z.object({
   tools: z.array(z.string()),
   threads: z.optional(z.array(z.uuid())),
   artifacts: z.optional(z.array(z.uuid())),
+  quote: z.optional(
+    z.object({
+      artifactId: z.uuid(),
+      version: z.int().check(z.positive()),
+      kind: z.enum(['text', 'element']),
+      text: z.string().check(z.minLength(1), z.maxLength(2000)),
+      label: z.optional(z.string().check(z.maxLength(200))),
+    }),
+  ),
   createdAt: z.string(),
   pending: z.optional(z.boolean()),
   stopped: z.optional(z.literal(true)),

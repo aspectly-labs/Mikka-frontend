@@ -2,14 +2,13 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import { useQuery } from '@tanstack/react-query'
-import { api, isValidHeadSha } from '@mikka/client'
+import { api, ApiError, isValidHeadSha } from '@mikka/client'
 import type * as C from '@mikka/client'
 import { Disclosure } from '@mikka/ui'
 import { ExternalLink, FileDiff, ShieldCheck } from 'lucide-react'
 import { Notice } from './controls'
 import { AgentBrandMark } from './ProviderMark'
-import { changedFilesToDiffFiles, parseUnifiedDiff } from './diffParsing'
-import type { DiffHunk, ParsedDiffFile } from './DiffViewer'
+import { changedFileToDiffFile } from './diffParsing'
 import { DiffViewSection } from './InspectorDiffTab'
 import { SemanticPill } from './PlanningBadges'
 import type { SemanticTone } from './schedule'
@@ -84,6 +83,14 @@ export const isSafeExternalCheckUrl = (url: string | null | undefined): url is s
   parseSafeHttpsUrl(url) !== null
 export const safeGitHubPullFilesUrl = (url: string | null | undefined): string | null =>
   isSafeGitHubPullUrl(url) ? url.trim().replace(/\/$/, '') + '/files' : null
+
+// A failed background read should not discard a review draft unless access or identity is uncertain.
+export function canShowPullDetail(error: Error | null) {
+  if (!error) return true
+  if (error instanceof ApiError) return error.status >= 500 || [0, 408, 429].includes(error.status)
+  return error instanceof TypeError || error.name === 'TimeoutError'
+}
+
 export const resolveEffectivePullState = (detail: Pick<C.PullDetail, 'state' | 'isDraft'>) =>
   detail.state === 'open' && detail.isDraft ? 'draft' : detail.state
 export const pullStateMeta = (state: C.PullDetail['state']): ToneMeta =>
@@ -253,33 +260,6 @@ export function canDirectMerge(
   return { allowed: !isPending }
 }
 
-const hunkKey = (hunk: DiffHunk) =>
-  hunk.header + '\n' + hunk.lines.map((l) => l.kind + ':' + l.text).join('\n')
-
-export function extractReviewThreadDiffs(threads: readonly C.PullReviewThread[] = []): ParsedDiffFile[] {
-  const byPath = new Map<string, { file: ParsedDiffFile; seen: Set<string> }>()
-  for (const thread of threads) {
-    const raw = thread.diffHunk || thread.comments.find((c) => c.diffHunk)?.diffHunk
-    if (!raw) continue
-    for (const parsed of parseUnifiedDiff(raw, thread.path || ti('Inline discussion'))) {
-      const entry = byPath.get(parsed.path) ?? {
-        file: { path: parsed.path, additions: 0, deletions: 0, hunks: [] },
-        seen: new Set<string>(),
-      }
-      byPath.set(parsed.path, entry)
-      for (const hunk of parsed.hunks) {
-        const key = hunkKey(hunk)
-        if (entry.seen.has(key)) continue
-        entry.seen.add(key)
-        entry.file.hunks.push(hunk)
-        entry.file.additions += hunk.lines.filter((l) => l.kind === 'add').length
-        entry.file.deletions += hunk.lines.filter((l) => l.kind === 'remove').length
-      }
-    }
-  }
-  return [...byPath.values()].map((e) => e.file)
-}
-
 export function PullDiffStats({
   detail,
 }: {
@@ -355,34 +335,33 @@ export function PullChecksSection({ detail }: { detail: C.PullDetail }) {
   )
 }
 
-export function PullDiffSection(p: {
-  scope: string
-  threadId?: string
-  detail: C.PullDetail
-  active: boolean
-}) {
-  const { t, i18n: currentI18n } = useTranslation('inspector')
+export function PullDiffSection(p: { scope: string; detail: C.PullDetail; active: boolean }) {
+  const { t } = useTranslation('inspector')
+  const { repo, number, headSha, base, baseSha } = p.detail
   const q = useQuery({
-    queryKey: [p.scope, 'threadChanges', p.threadId],
-    queryFn: ({ signal }) => api.threadChanges(p.threadId!, signal),
-    enabled: p.active && Boolean(p.threadId),
+    queryKey: [p.scope, 'pullFiles', repo, number, headSha, base, baseSha ?? null],
+    queryFn: ({ signal }) => api.pullFiles(repo, number, signal),
+    enabled: p.active && isValidHeadSha(headSha),
     retry: false,
   })
-  const checkpointDiffs = useMemo(
-    () => (q.data?.state === 'ready' ? changedFilesToDiffFiles(q.data.changes.files) : []),
-    [q.data],
-  )
-  const hunkDiffs = useMemo(
-    () => extractReviewThreadDiffs(p.detail.reviewThreads),
-    [p.detail.reviewThreads, currentI18n.language],
+  const result = q.error ? undefined : q.data
+  const stale =
+    result &&
+    (result.head.sha !== headSha ||
+      (base !== null && result.base.ref !== base) ||
+      Boolean(baseSha && result.base.sha !== baseSha) ||
+      (!result.moreFiles && result.changes.files.length !== p.detail.changedFiles))
+  const files = useMemo(
+    () =>
+      result?.changes.files.map((file) => {
+        const diff = changedFileToDiffFile(file)
+        // The files endpoint also marks truncated text patches as binary.
+        if (file.binary) diff.patchUnavailable = true
+        return diff
+      }),
+    [result],
   )
   const filesUrl = safeGitHubPullFilesUrl(p.detail.url)
-  const tooLarge = q.data?.state === 'tooLarge'
-  const emptyText = p.detail.changedFiles
-    ? t('No local diff. View {{count, number}} files on GitHub.', {
-        count: p.detail.changedFiles,
-      })
-    : t('No file changes')
 
   return (
     <section data-slot="pull-diff-section" className="flex flex-col gap-3">
@@ -405,35 +384,35 @@ export function PullDiffSection(p: {
           </a>
         )}
       </div>
-      {p.threadId && <Notice error={q.error} retry={() => void q.refetch()} />}
-      {p.threadId && q.isLoading && (
+      <Notice error={q.error} retry={() => void q.refetch()} />
+      {q.isLoading && (
         <p role="status" className="text-xs text-muted-foreground">
           {t('Loading code changes…')}
         </p>
       )}
-      {checkpointDiffs.length > 0 ? (
-        <DiffViewSection files={checkpointDiffs} source="checkpoint" />
-      ) : tooLarge ? (
-        <p
-          data-slot="pull-diff-too-large"
-          role="status"
-          className="rounded-lg border bg-card p-3.5 text-center text-xs text-muted-foreground"
-        >
-          {t('Diff too large. View on GitHub above.')}
+      {!isValidHeadSha(headSha) || stale ? (
+        <p data-slot="pull-diff-stale" role="status" className="text-xs text-muted-foreground">
+          {stale ? t('PR changed. Refresh PR details.') : t('Missing commit SHA. Refresh to retry.')}
         </p>
-      ) : hunkDiffs.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-xs text-muted-foreground">{t('Hunks from inline discussions')}</p>
-          <DiffViewSection files={hunkDiffs} source="discussion" />
-        </div>
       ) : (
-        !(p.threadId && (q.isLoading || q.error)) && (
-          <p
-            data-slot="pull-diff-empty"
-            className="rounded-lg border bg-card p-3.5 text-center text-xs text-muted-foreground"
-          >
-            {emptyText}
-          </p>
+        result &&
+        files && (
+          <>
+            {(result.moreFiles || result.patchUnavailable > 0) && (
+              <p data-slot="pull-diff-partial" role="status" className="text-xs text-muted-foreground">
+                {t('Some changes could not be displayed.')}
+              </p>
+            )}
+            {files.length > 0 ? (
+              <DiffViewSection files={files} source="pull" />
+            ) : (
+              !result.moreFiles && (
+                <p data-slot="pull-diff-empty" className="text-center text-xs text-muted-foreground">
+                  {t('No file changes')}
+                </p>
+              )
+            )}
+          </>
         )
       )}
     </section>

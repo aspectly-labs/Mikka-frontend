@@ -73,8 +73,12 @@ export function ThreadPanelTabBar({
 }) {
   const { t } = useTranslation(['factory', 'shell'])
   return (
-    <header className="inbox-panel-head">
-      <div role="group" aria-label={t('Thread details')} className="inbox-ptabs">
+    <header className="inbox-panel-head flex h-12 shrink-0 items-center gap-1 px-2">
+      <div
+        role="group"
+        aria-label={t('Thread details')}
+        className="inbox-ptabs flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto p-0.5"
+      >
         <span className="inbox-ptab-wrap" data-active={activeTabId === 'thread' ? 'true' : undefined}>
           <Button
             variant="row"
@@ -83,7 +87,7 @@ export function ThreadPanelTabBar({
             onClick={() => onSelectTab('thread')}
           >
             <ListChecks aria-hidden="true" />
-            <span className="inbox-ptab-name" dir="auto">
+            <span data-slot="inbox-ptab-name" className="min-w-0 truncate" dir="auto">
               {threadTitle}
             </span>
           </Button>
@@ -104,7 +108,7 @@ export function ThreadPanelTabBar({
                 onClick={() => onSelectTab(art.id)}
               >
                 <ArtifactFileIcon title={art.title} kind={art.kind} />
-                <span className="inbox-ptab-name" dir="auto">
+                <span data-slot="inbox-ptab-name" className="min-w-0 truncate" dir="auto">
                   {art.title}
                 </span>
               </Button>
@@ -254,8 +258,8 @@ function renderArtifact(
 
   return (
     <>
-      <header className="inbox-art-head">
-        <span className="inbox-art-glyph">
+      <header className="mb-4 flex min-w-0 items-center gap-2.5">
+        <span className="inbox-art-glyph flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted">
           <ArtifactFileIcon title={artifactTitle} kind={detail.kind} />
         </span>
         <div className="flex min-w-0 flex-1 flex-col">

@@ -1,5 +1,5 @@
 import { formatUsdCents, type BotUsageRow, type BreakdownKind, type UsageBreakdownModel } from './billingMath'
-import { CardList, StatusPill, type SettingsT } from './shared'
+import { CardList, StatusDot, StatusPill, type SettingsT } from './shared'
 
 function breakdownLabel(kind: BreakdownKind, t: SettingsT) {
   if (kind === 'model') return t('Model usage')
@@ -17,6 +17,14 @@ const formatDuration = (sec: number, t: SettingsT) =>
   sec < 60
     ? t('{{count, number}}s', { count: sec })
     : t('{{count, number}} min', { count: Math.round(sec / 60) })
+
+function BreakdownSegmentRect({ x, width, kind }: { x: number; width: number; kind: BreakdownKind }) {
+  if (kind === 'model')
+    return <rect x={x} y={0} width={width} height={8} data-kind={kind} className="fill-status-working" />
+  if (kind === 'machine')
+    return <rect x={x} y={0} width={width} height={8} data-kind={kind} className="fill-status-attention" />
+  return <rect x={x} y={0} width={width} height={8} data-kind={kind} className="fill-status-success" />
+}
 
 export function UsageBreakdownBar({ breakdown, t }: { breakdown: UsageBreakdownModel; t: SettingsT }) {
   if (breakdown.basis === 'empty') {
@@ -58,18 +66,10 @@ export function UsageBreakdownBar({ breakdown, t }: { breakdown: UsageBreakdownM
           preserveAspectRatio="none"
           className="h-2 w-full overflow-hidden rounded-full"
         >
-          <rect x={0} y={0} width={100} height={8} rx={4} className="billing-stack-track" />
+          <rect x={0} y={0} width={100} height={8} rx={4} className="fill-muted" />
           {sources.map((seg) =>
             seg.width > 0 ? (
-              <rect
-                key={seg.kind}
-                x={seg.x}
-                y={0}
-                width={seg.width}
-                height={8}
-                data-kind={seg.kind}
-                className="billing-stack-seg"
-              />
+              <BreakdownSegmentRect key={seg.kind} x={seg.x} width={seg.width} kind={seg.kind} />
             ) : null,
           )}
         </svg>
@@ -82,7 +82,7 @@ export function UsageBreakdownBar({ breakdown, t }: { breakdown: UsageBreakdownM
               className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs first:pt-0 last:pb-0"
             >
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <span aria-hidden="true" data-tone={breakdownTone(seg.kind)} className="billing-swatch" />
+                <StatusDot tone={breakdownTone(seg.kind)} square />
                 <span className="font-medium text-foreground">{breakdownLabel(seg.kind, t)}</span>
                 {seg.zeroModelCharge && (
                   <StatusPill tone="success">{t('$0 model charge on Mikka')}</StatusPill>
@@ -104,7 +104,7 @@ export function UsageBreakdownBar({ breakdown, t }: { breakdown: UsageBreakdownM
                   </span>
                 )}
                 {seg.percent !== null && (
-                  <span className="billing-bot-share text-right font-medium text-foreground">
+                  <span className="min-w-9 text-right font-medium tabular-nums text-foreground">
                     {seg.percent}%
                   </span>
                 )}
@@ -117,13 +117,34 @@ export function UsageBreakdownBar({ breakdown, t }: { breakdown: UsageBreakdownM
   )
 }
 
+function BotUsageBarRect({ width, tone }: { width: number; tone: BotUsageRow['tone'] }) {
+  if (tone === 'working')
+    return (
+      <rect x={0} y={0} width={width} height={6} rx={3} data-tone={tone} className="fill-status-working" />
+    )
+  if (tone === 'attention')
+    return (
+      <rect x={0} y={0} width={width} height={6} rx={3} data-tone={tone} className="fill-status-attention" />
+    )
+  if (tone === 'success')
+    return (
+      <rect x={0} y={0} width={width} height={6} rx={3} data-tone={tone} className="fill-status-success" />
+    )
+  return (
+    <rect x={0} y={0} width={width} height={6} rx={3} data-tone={tone} className="fill-muted-foreground" />
+  )
+}
+
 export function BotUsageList({ rows, t }: { rows: readonly BotUsageRow[]; t: SettingsT }) {
   return (
     <CardList>
       {rows.map((r) => (
         <div key={r.id} data-slot="bot-usage-row" className="flex min-h-11 items-center gap-3 px-4 py-2.5">
-          <span aria-hidden="true" data-tone={r.tone} className="billing-swatch" />
-          <span className="billing-bot-name truncate text-sm font-medium text-foreground" title={r.name}>
+          <StatusDot tone={r.tone} square />
+          <span
+            className="min-w-0 flex-1 truncate text-sm font-medium text-foreground sm:w-40 sm:flex-none"
+            title={r.name}
+          >
             {r.name}
           </span>
           <div className="hidden min-w-12 flex-1 sm:block">
@@ -133,24 +154,14 @@ export function BotUsageList({ rows, t }: { rows: readonly BotUsageRow[]; t: Set
               preserveAspectRatio="none"
               className="h-1.5 w-full overflow-hidden rounded-full"
             >
-              <rect x={0} y={0} width={300} height={6} rx={3} className="billing-stack-track" />
-              {r.barWidth > 0 && (
-                <rect
-                  x={0}
-                  y={0}
-                  width={r.barWidth * 3}
-                  height={6}
-                  rx={3}
-                  data-tone={r.tone}
-                  className="billing-bot-fill"
-                />
-              )}
+              <rect x={0} y={0} width={300} height={6} rx={3} className="fill-muted" />
+              {r.barWidth > 0 && <BotUsageBarRect width={r.barWidth * 3} tone={r.tone} />}
             </svg>
           </div>
           <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
             {t('{{count, number}} threads', { count: r.threads })} · {formatDuration(r.seconds, t)}
           </span>
-          <span className="billing-bot-share shrink-0 text-right text-xs font-medium tabular-nums text-foreground">
+          <span className="min-w-9 shrink-0 text-right text-xs font-medium tabular-nums text-foreground">
             {r.percent}%
           </span>
         </div>

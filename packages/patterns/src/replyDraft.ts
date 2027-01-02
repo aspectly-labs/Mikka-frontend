@@ -3,6 +3,7 @@ import type { Draft } from './Composer'
 
 export const clearedReply: Draft = {
   text: '',
+  quote: undefined,
   image: undefined,
   attachments: undefined,
   mentions: undefined,
@@ -30,10 +31,11 @@ export function replyDraft(
   const target = draft.replyTarget === undefined ? current : draft.replyTarget
   function edit(patch: Partial<Draft>) {
     const text = patch.text ?? draft.text
+    const quote = 'quote' in patch ? patch.quote : draft.quote
     const image = 'image' in patch ? patch.image : draft.image
     const attachments = 'attachments' in patch ? patch.attachments : draft.attachments
     update({
-      replyTarget: text || image || attachments?.length ? target : undefined,
+      replyTarget: text || quote || image || attachments?.length ? target : undefined,
       ...patch,
       submissionId: undefined,
     })

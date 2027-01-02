@@ -120,7 +120,7 @@ export function CodeViewer({
         aria-label={title}
         className="work-area-code-body capy-scroll overflow-x-auto bg-card"
       >
-        <table className="work-area-code-table">
+        <table className="work-area-code-table w-full border-collapse font-mono text-xs">
           <tbody>
             {lines.map((line, idx) =>
               'omitted' in line ? (
@@ -134,7 +134,7 @@ export function CodeViewer({
                   <td aria-hidden="true" className="work-area-code-ln">
                     {line.newLine}
                   </td>
-                  <td className="work-area-code-text">
+                  <td className="work-area-code-text px-3.5 align-top whitespace-pre text-foreground">
                     <code>{line.text || ' '}</code>
                   </td>
                 </tr>
@@ -204,7 +204,7 @@ export function ImageViewer({ scope, tab }: { scope: string; tab: Extract<WorkAr
           alt={alt || title}
           loading="lazy"
           referrerPolicy="no-referrer"
-          className="work-area-image"
+          className="mx-auto block max-h-96 max-w-full rounded-md border bg-background object-contain"
         />
       </div>
       {(contentType || sizeLabel || createdAt) && (

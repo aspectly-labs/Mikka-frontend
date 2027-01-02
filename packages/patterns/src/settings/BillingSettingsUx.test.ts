@@ -1,5 +1,5 @@
-import { i18n } from '@mikka/i18n'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { i18n, loadI18nNamespace } from '@mikka/i18n'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   BillingUsageSummary,
   BillingView,
@@ -11,6 +11,11 @@ import type {
   WorkspaceMcpServerFull,
   WorkspaceUsage,
 } from '@mikka/client'
+
+beforeAll(async () => {
+  await loadI18nNamespace('settings')
+  await loadI18nNamespace('settings-plugins')
+})
 
 vi.mock('react-i18next', () => ({
   useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
@@ -1067,10 +1072,11 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
         false,
         [personalMcp],
         [wsMcp],
+        false,
+        vi.fn(),
         noopMut,
         noopMut,
         false,
-        vi.fn(),
         vi.fn(),
         vi.fn(),
         vi.fn(),
@@ -1470,5 +1476,49 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     expect(tZh('Credential boundaries')).toBe('密钥与订阅归属边界')
     expect(tZh('Default agent')).toBe('默认 Agent')
     expect(tZh('Search models…')).toBe('搜索模型…')
+  })
+
+  it('omits duplicate Add MCP buttons in empty MCP states and shows Clear search only when filtered', () => {
+    const t = i18n.getFixedT('en', 'settings')
+    const noopMut = { isPending: false, mutate: vi.fn() }
+    const clear = vi.fn()
+    const emptyUnfiltered = renderMcpServers(
+      t,
+      false,
+      [],
+      [],
+      false,
+      clear,
+      noopMut,
+      noopMut,
+      false,
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+    )
+    expect(collectStrings(emptyUnfiltered)).toContain('No MCP servers')
+    expect(collectStrings(emptyUnfiltered)).not.toContain('Add MCP')
+    expect(collectStrings(emptyUnfiltered)).not.toContain('Clear search')
+
+    const emptyFiltered = renderMcpServers(
+      t,
+      false,
+      [],
+      [],
+      true,
+      clear,
+      noopMut,
+      noopMut,
+      false,
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+    )
+    const filteredStrings = collectStrings(emptyFiltered)
+    expect(filteredStrings).toContain('Clear search')
+    expect(filteredStrings).not.toContain('Add MCP')
+    const action = (emptyFiltered as ElementNode).props?.action as ElementNode | undefined
+    ;(action?.props?.onClick as (() => void) | undefined)?.()
+    expect(clear).toHaveBeenCalledTimes(1)
   })
 })

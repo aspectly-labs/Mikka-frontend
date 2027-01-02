@@ -19,26 +19,22 @@ export {
   type DecisionShortcutAction,
 } from './decisionHelpers'
 
-function DecisionOptionProsCons({
-  pros,
-  cons,
-  open,
-}: {
-  pros?: readonly string[]
-  cons?: readonly string[]
-  open: boolean
-}) {
+function DecisionOptionProsCons(p: { pros?: readonly string[]; cons?: readonly string[]; open: boolean }) {
   const { t } = useTranslation('threads')
-  const proItems = pros ?? []
-  const conItems = cons ?? []
+  const proItems = p.pros ?? []
+  const conItems = p.cons ?? []
   if (proItems.length === 0 && conItems.length === 0) return null
 
   return (
-    <span data-slot="decision-pros-cons" data-open={open ? '' : undefined} className="decision-opt-more">
-      <span className="decision-opt-more-inner">
+    <span data-slot="decision-pros-cons" data-open={p.open ? '' : undefined} className="decision-opt-more">
+      <span className="flex min-h-0 flex-col gap-0.5 overflow-hidden">
         {proItems.map((entry, idx) => (
-          <span key={`pro-${idx}`} data-sign="pro" className="decision-opt-line">
-            <span aria-hidden="true" className="decision-opt-sign">
+          <span
+            key={`pro-${idx}`}
+            data-sign="pro"
+            className="decision-opt-line flex items-baseline gap-2 text-xs leading-relaxed text-muted-foreground"
+          >
+            <span aria-hidden="true" className="w-2.5 shrink-0 text-center font-medium text-status-success">
               +
             </span>
             <span className="sr-only">{t('Pro')}: </span>
@@ -46,8 +42,12 @@ function DecisionOptionProsCons({
           </span>
         ))}
         {conItems.map((entry, idx) => (
-          <span key={`con-${idx}`} data-sign="con" className="decision-opt-line">
-            <span aria-hidden="true" className="decision-opt-sign">
+          <span
+            key={`con-${idx}`}
+            data-sign="con"
+            className="decision-opt-line flex items-baseline gap-2 text-xs leading-relaxed text-muted-foreground"
+          >
+            <span aria-hidden="true" className="w-2.5 shrink-0 text-center font-medium text-muted-foreground">
               –
             </span>
             <span className="sr-only">{t('Con')}: </span>
@@ -59,14 +59,7 @@ function DecisionOptionProsCons({
   )
 }
 
-export function DecisionOptionRow({
-  option,
-  index,
-  selected,
-  disabled,
-  onSelect,
-  onMove,
-}: {
+export function DecisionOptionRow(p: {
   option: Omit<DecisionOption, 'id'> & { preview?: string }
   index: number
   selected: boolean
@@ -75,49 +68,54 @@ export function DecisionOptionRow({
   onMove?: (key: string) => boolean
 }) {
   const { t } = useTranslation('threads')
-  const hasKeycap = !!onMove && index < 5
+  const hasKeycap = !!p.onMove && p.index < 5
 
   return (
     <div
       data-slot="decision-option"
-      data-selected={selected ? '' : undefined}
-      data-recommended={option.recommended ? '' : undefined}
+      data-selected={p.selected ? '' : undefined}
+      data-recommended={p.option.recommended ? '' : undefined}
       className="decision-opt"
     >
       <Button
         variant="ghost"
-        disabled={disabled}
-        aria-pressed={selected}
-        aria-keyshortcuts={hasKeycap ? String(index + 1) : undefined}
+        disabled={p.disabled}
+        aria-pressed={p.selected}
+        aria-keyshortcuts={hasKeycap ? String(p.index + 1) : undefined}
         onKeyDown={(event) => {
           const unmodified = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
           if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
-          else if (unmodified && onMove?.(event.key)) event.preventDefault()
+          else if (unmodified && p.onMove?.(event.key)) event.preventDefault()
         }}
-        onClick={onSelect}
+        onClick={p.onSelect}
       >
-        <span className="decision-opt-grid">
-          <span className="decision-opt-num" aria-hidden="true">
-            {hasKeycap ? <Kbd aria-hidden>{String(index + 1)}</Kbd> : <span>{index + 1}</span>}
+        <span className="flex w-full min-w-0 items-start gap-3">
+          <span className="decision-opt-num shrink-0" aria-hidden="true">
+            {hasKeycap ? <Kbd aria-hidden>{String(p.index + 1)}</Kbd> : <span>{p.index + 1}</span>}
           </span>
-          <span className="decision-opt-body">
-            <span className="decision-opt-head">
-              <span className="decision-opt-title whitespace-pre-wrap wrap-anywhere">{option.label}</span>
-              {option.recommended && (
-                <span data-slot="decision-recommended" className="decision-rec-badge shrink-0">
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="text-sm font-medium whitespace-pre-wrap wrap-anywhere text-foreground">
+                {p.option.label}
+              </span>
+              {p.option.recommended && (
+                <span
+                  data-slot="decision-recommended"
+                  className="inline-flex shrink-0 items-center rounded-sm bg-status-working/10 px-1.5 py-0.5 text-xs font-medium text-status-working"
+                >
                   {t('Recommended')}
                 </span>
               )}
             </span>
-            {option.description && (
-              <span className="decision-opt-summary whitespace-pre-wrap wrap-anywhere">
-                {option.description}
+            {p.option.description && (
+              <span className="text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+                {p.option.description}
               </span>
             )}
-            {option.preview && (
-              <code className="text-xs whitespace-pre-wrap wrap-anywhere">{option.preview}</code>
+            {p.option.preview && (
+              <code className="text-xs whitespace-pre-wrap wrap-anywhere">{p.option.preview}</code>
             )}
-            <DecisionOptionProsCons pros={option.pros} cons={option.cons} open={selected} />
+            <DecisionOptionProsCons pros={p.option.pros} cons={p.option.cons} open={p.selected} />
           </span>
         </span>
       </Button>
@@ -125,13 +123,7 @@ export function DecisionOptionRow({
   )
 }
 
-function DecisionPromptBody({
-  question,
-  activeOptions,
-  disabled,
-  onSelect,
-  onMove,
-}: {
+function DecisionPromptBody(p: {
   question: DecisionPrompt
   activeOptions: readonly DecisionOption[]
   disabled?: boolean
@@ -142,30 +134,30 @@ function DecisionPromptBody({
     <div className="capy-scroll flex max-h-48 flex-col gap-1 overflow-y-auto overscroll-contain">
       <div className="flex flex-col gap-0.5 px-1">
         <p data-slot="decision-title" className="text-sm font-medium leading-5 text-foreground wrap-anywhere">
-          {question.title}
+          {p.question.title}
         </p>
-        {question.prompt && question.prompt !== question.title && (
+        {p.question.prompt && p.question.prompt !== p.question.title && (
           <p data-slot="decision-prompt" className="text-xs leading-5 text-muted-foreground wrap-anywhere">
-            {question.prompt}
+            {p.question.prompt}
           </p>
         )}
       </div>
-      {question.options.length > 0 && (
+      {p.question.options.length > 0 && (
         <div
           data-slot="decision-options"
           role="group"
-          aria-label={question.title}
+          aria-label={p.question.title}
           className="decision-options flex flex-col gap-0.5"
         >
-          {question.options.map((option, index) => (
+          {p.question.options.map((option, index) => (
             <DecisionOptionRow
               key={option.id}
               option={option}
               index={index}
-              selected={activeOptions.includes(option)}
-              disabled={disabled}
-              onMove={(key) => onMove(index, key)}
-              onSelect={() => onSelect(option)}
+              selected={p.activeOptions.includes(option)}
+              disabled={p.disabled}
+              onMove={(key) => p.onMove(index, key)}
+              onSelect={() => p.onSelect(option)}
             />
           ))}
         </div>
@@ -174,13 +166,7 @@ function DecisionPromptBody({
   )
 }
 
-function DecisionCollapsedBar({
-  kindLabel,
-  count,
-  title,
-  disabled,
-  onResume,
-}: {
+function DecisionCollapsedBar(p: {
   kindLabel: string
   count: number
   title: string
@@ -191,7 +177,7 @@ function DecisionCollapsedBar({
   return (
     <div
       role="region"
-      aria-label={kindLabel}
+      aria-label={p.kindLabel}
       data-slot="decision-card"
       data-collapsed=""
       className="decision-card mx-auto w-full max-w-4xl px-4 pb-2"
@@ -200,12 +186,12 @@ function DecisionCollapsedBar({
         <div className="flex min-w-0 items-center gap-2">
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-attention" />
           <span className="shrink-0 font-medium tabular-nums text-foreground">
-            {t('{{count, number}} decisions waiting', { count })}
+            {t('{{count, number}} decisions waiting', { count: p.count })}
           </span>
-          <span className="min-w-0 truncate text-muted-foreground">{title}</span>
+          <span className="min-w-0 truncate text-muted-foreground">{p.title}</span>
         </div>
         <span className="decision-collapsed-action shrink-0">
-          <Button variant="ghost" disabled={disabled} onClick={onResume}>
+          <Button variant="ghost" disabled={p.disabled} onClick={p.onResume}>
             {t('Resume')}
           </Button>
         </span>
@@ -214,14 +200,7 @@ function DecisionCollapsedBar({
   )
 }
 
-function DecisionHeader({
-  kindLabel,
-  safeIndex,
-  count,
-  disabled,
-  onPrev,
-  onNext,
-}: {
+function DecisionHeader(p: {
   kindLabel: string
   safeIndex: number
   count: number
@@ -232,29 +211,32 @@ function DecisionHeader({
   const { t } = useTranslation('threads')
   return (
     <div className="flex items-center justify-between gap-2 px-1">
-      <span data-slot="decision-kind" className="decision-kind-badge">
-        {kindLabel}
+      <span
+        data-slot="decision-kind"
+        className="inline-flex shrink-0 items-center rounded-sm bg-status-attention/10 px-1.5 py-0.5 text-xs font-medium text-status-attention"
+      >
+        {p.kindLabel}
       </span>
-      {count > 1 && (
+      {p.count > 1 && (
         <div data-slot="decision-pager" className="decision-pager inline-flex items-center gap-1">
           <Button
             variant="icon"
             aria-label={t('Previous question')}
             title={t('Previous question')}
-            disabled={disabled}
-            onClick={onPrev}
+            disabled={p.disabled}
+            onClick={p.onPrev}
           >
             <ChevronLeft aria-hidden="true" />
           </Button>
           <span data-slot="decision-pager-count" className="text-xs tabular-nums text-muted-foreground">
-            {t('{{current, number}} of {{total, number}}', { current: safeIndex + 1, total: count })}
+            {t('{{current, number}} of {{total, number}}', { current: p.safeIndex + 1, total: p.count })}
           </span>
           <Button
             variant="icon"
             aria-label={t('Next question')}
             title={t('Next question')}
-            disabled={disabled}
-            onClick={onNext}
+            disabled={p.disabled}
+            onClick={p.onNext}
           >
             <ChevronRight aria-hidden="true" />
           </Button>
@@ -264,18 +246,7 @@ function DecisionHeader({
   )
 }
 
-function DecisionFooter({
-  allowCustom,
-  draft,
-  hasSelectedOption,
-  disabled,
-  maxKeycap,
-  showPager,
-  onChange,
-  onDefer,
-  onSubmitCustom,
-  onSubmitSelected,
-}: {
+function DecisionFooter(p: {
   allowCustom: boolean
   draft: string
   hasSelectedOption: boolean
@@ -287,6 +258,18 @@ function DecisionFooter({
   onSubmitCustom: (trimmed: string) => void
   onSubmitSelected: () => void
 }) {
+  const {
+    allowCustom,
+    draft,
+    hasSelectedOption,
+    disabled,
+    maxKeycap,
+    showPager,
+    onChange,
+    onDefer,
+    onSubmitCustom,
+    onSubmitSelected,
+  } = p
   const { t } = useTranslation('threads')
   const trimmed = draft.trim()
   const canSend = Boolean((allowCustom && trimmed) || (hasSelectedOption && draft.length === 0))

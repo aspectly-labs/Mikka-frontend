@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { loadI18nNamespace } from '@mikka/i18n'
 import { useSearch } from '@tanstack/react-router'
 import { skipToken, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import { api, isDesktop, openDesktopIntegration, type LinearStatus } from '@mikka/client'
@@ -17,7 +18,9 @@ import {
 import { EmptyStateCard, renderConfirmModal, useAction } from './shared'
 
 const ComposioStoreSection = lazy(() =>
-  import('./ComposioStoreSection').then((m) => ({ default: m.ComposioStoreSection })),
+  Promise.all([import('./ComposioStoreSection'), loadI18nNamespace('settings-plugins')]).then(([m]) => ({
+    default: m.ComposioStoreSection,
+  })),
 )
 
 export type IntegrationId = 'github' | 'slack' | 'linear'
@@ -177,7 +180,7 @@ function IntegrationsFilterBar({
 }) {
   return (
     <div className="settings-sticky">
-      <div className="settings-sticky-bar">
+      <div className="settings-sticky-bar flex flex-col gap-2.5 bg-background/95 py-2 backdrop-blur-sm">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="max-w-full overflow-x-auto">
             <SegmentedControl
@@ -277,7 +280,7 @@ function IntegrationsGrid({
     <div data-slot="integrations-directory" className="flex flex-col gap-7 pt-1">
       {sections.map((section) => (
         <section key={section.id} data-slot="integrations-section" className="flex flex-col gap-3">
-          <h2 className="integrations-section-title">{section.title}</h2>
+          <h2 className="text-sm font-medium text-balance text-foreground">{section.title}</h2>
           <div data-slot="integrations-grid" className="grid grid-cols-1 gap-x-8 gap-y-1 md:grid-cols-2">
             {section.items.map((item) =>
               item.id === 'github' ? (

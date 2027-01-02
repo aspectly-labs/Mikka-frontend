@@ -7,7 +7,7 @@ import { Button, DropdownMenu } from '@mikka/ui'
 import { Logo, Notice } from './controls'
 import { workspaceChoices } from './FactoryIconRail'
 import { useWorkspaceLiveSync } from './liveInvalidation'
-import { useWorkspaceSession } from './useWorkspaceController'
+import { useWorkspaceSession } from './useWorkspaceSession'
 import { LiveUpdateNotice, LogoutForm } from './WorkspaceHeader'
 import { roles, workerSetupFailure, type workerSetupStatus } from './WorkerSetup'
 import { WorkerMark } from './WorkerMark'
@@ -30,7 +30,7 @@ type Props = {
 function SetupHeader({ account }: Pick<Props, 'account'>) {
   const { t } = useTranslation('shell')
   const logoutForm = useRef<HTMLFormElement>(null)
-  const session = useWorkspaceSession(useQueryClient(), { logoutForm })
+  const session = useWorkspaceSession(useQueryClient(), {}, { logoutForm })
   return (
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 p-4">
       <span className="flex items-center gap-2 font-semibold">

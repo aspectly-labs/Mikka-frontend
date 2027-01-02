@@ -37,7 +37,6 @@ export {
   type DecisionOption,
   type DecisionPrompt,
 } from './DecisionCard'
-export { AgentSteeringBar, type AgentSteeringBarProps, type QueuedSteeringItem } from './AgentSteeringBar'
 export { RunningNowPill, type RunningNowPillProps, type RunningThreadItem } from './RunningNowPill'
 export {
   AgentLanesTrail,

@@ -1,5 +1,6 @@
 import type { ChatStatus, FileUIPart } from 'ai'
 export type { ChatStatus, FileUIPart }
+export { readPosition, savePosition } from './readingPosition'
 import { artifactsApi } from './artifacts-api'
 import { inboxApi } from './inbox'
 export type { InboxItem, InboxCommand, InboxTab } from './inbox'

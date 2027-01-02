@@ -267,7 +267,7 @@ function RichPreviewContent({
           referrerPolicy="no-referrer"
           decoding="async"
           onError={onSvgError}
-          className="work-area-image"
+          className="mx-auto block max-h-96 max-w-full rounded-md border border-border/60 bg-background object-contain"
         />
       </div>
     )

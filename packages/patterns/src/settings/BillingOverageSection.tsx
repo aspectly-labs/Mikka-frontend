@@ -196,22 +196,32 @@ export function CreditLedgerTable({
   return (
     <Block title={t('Recent credit activity')}>
       <div className="overflow-x-auto rounded-xl border bg-card">
-        <table className="settings-table">
+        <table className="w-full border-collapse text-left text-xs">
           <thead>
-            <tr>
-              <th scope="col">{t('Date')}</th>
-              <th scope="col">{t('Activity')}</th>
-              <th scope="col">{t('Amount')}</th>
-              <th scope="col">{t('Status')}</th>
+            <tr className="border-b bg-muted/50 text-muted-foreground">
+              <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">
+                {t('Date')}
+              </th>
+              <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">
+                {t('Activity')}
+              </th>
+              <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">
+                {t('Amount')}
+              </th>
+              <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">
+                {t('Status')}
+              </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-border">
             {transactions.map((tx) => (
               <tr key={tx.id}>
-                <td className="tabular-nums text-muted-foreground">{tx.date.slice(0, 10)}</td>
-                <td className="font-medium">{txLabel(tx.type, t)}</td>
-                <td className="tabular-nums font-medium">{formatUsdCents(tx.points)}</td>
-                <td>
+                <td className="px-3 py-2.5 tabular-nums text-muted-foreground">{tx.date.slice(0, 10)}</td>
+                <td className="px-3 py-2.5 font-medium text-foreground">{txLabel(tx.type, t)}</td>
+                <td className="px-3 py-2.5 font-medium tabular-nums text-foreground">
+                  {formatUsdCents(tx.points)}
+                </td>
+                <td className="px-3 py-2.5">
                   <StatusPill tone="success">{t('Succeeded')}</StatusPill>
                 </td>
               </tr>

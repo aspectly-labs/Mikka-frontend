@@ -230,6 +230,7 @@ function InboxItemDecisionBody(
         kind={view.kind}
         heading={view.heading}
         metaLabel={view.metaLabel}
+        narrow={p.narrow}
       />
       {tab === 'done' ? (
         <InboxDoneView item={item} busy={busy} onAction={onAction} />
@@ -238,12 +239,12 @@ function InboxItemDecisionBody(
       ) : (
         <>
           {view.context && (
-            <p className="inbox-context" dir="auto">
+            <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-muted-foreground" dir="auto">
               {view.context}
             </p>
           )}
           {view.handoff?.kind === 'spec_review' && view.handoff.specification ? (
-            <div className="inbox-answer rounded-xl border bg-card p-3">
+            <div className="mt-6 rounded-xl border bg-card p-3 md:mt-8">
               <SpecificationPreview plan={view.handoff.specification} />
             </div>
           ) : (
@@ -300,7 +301,7 @@ export function InboxDetailPane(p: DetailProps) {
       tabIndex={-1}
       data-narrow={p.narrow || undefined}
       aria-label={t('Inbox detail', { ns: 'factory' })}
-      className="capy-scroll inbox-detail-pane"
+      className="capy-scroll inbox-detail-pane relative flex min-h-0 min-w-0 flex-1 flex-col"
     >
       {p.narrow && p.onBack && (
         <div className="sticky top-0 z-10 flex h-12 shrink-0 items-center justify-between border-b bg-background px-3">
@@ -319,7 +320,7 @@ export function InboxDetailPane(p: DetailProps) {
         </div>
       )}
       {!p.narrow && p.showPanelToggle && (
-        <div className="inbox-panel-open-wrap">
+        <div className="absolute top-2 right-2 z-10">
           <Button
             variant="icon"
             aria-label={t('Show thread panel', { ns: 'factory' })}

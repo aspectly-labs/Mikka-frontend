@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
+import { BotQuoteDock } from './BotQuoteDock'
 import { lostConnection } from './SendFailure'
 import { replyDraft } from './replyDraft'
 import { workerSetupFailure } from './WorkerSetup'
@@ -48,22 +49,21 @@ function renderBotMessageLog(
   open?: OpenView,
 ) {
   const [[scope], , , before, older] = queries
+  const cursor = older.data ? older.data.pages.at(-1)?.historyBefore : before
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
   const showStream = visible?.streaming ?? false
   return (
-    <Conversation label={t('Chat messages')} streaming={showStream}>
-      {!!before && (!older.data || older.hasNextPage) && (
-        <ConversationItem messageId="older">
-          <Button disabled={older.isFetching} onClick={() => void older.fetchNextPage()}>
-            {t('Load earlier messages')}
-          </Button>
-        </ConversationItem>
-      )}
-      {!!older.error && (
-        <ConversationItem messageId="error">
-          <Notice error={older.error} />
-        </ConversationItem>
-      )}
+    <Conversation
+      positionKey={scope + ':bot:' + chat.botId}
+      label={t('Chat messages')}
+      streaming={showStream}
+      earlier={{
+        cursor: cursor ? String(cursor) : undefined,
+        loading: older.isFetching,
+        error: older.error,
+        load: () => void older.fetchNextPage(),
+      }}
+    >
       {[...previous, ...(visible?.items ?? chat.items)].map((item) => {
         const id = String(item.submissionId ?? item.streamId ?? item.id ?? item.position)
         return (
@@ -106,6 +106,7 @@ function botDraft(
     failed &&
     failed.expectedQuestionId === current &&
     failed.expectedModelId === menu.selected?.id &&
+    failed.quote === draft.quote &&
     failed.text === formatReplyPayload(draft.text.trim(), undefined, draft.attachments)
       ? failed
       : undefined
@@ -115,7 +116,10 @@ function botDraft(
     const text = patch.text ?? draft.text
     update({
       ...patch,
-      foremanModel: text ? (patch.foremanModel ?? draft.foremanModel ?? menu.picked) : undefined,
+      foremanModel:
+        text || ('quote' in patch ? patch.quote : draft.quote)
+          ? (patch.foremanModel ?? draft.foremanModel ?? menu.picked)
+          : undefined,
     })
   })
   return { ...editor, retryInput, awaitingAcceptance: pending && pending.id === draft.submissionId }
@@ -149,7 +153,7 @@ function renderBotChatNotices(
       )}
       <Notice error={retry.error} />
       <Notice error={history.error} retry={history.refetch} />
-      {(!chat.error || failed) && !retryInput && <Notice error={turn.error} />}
+      {(!chat.error || failed) && !retryInput && <Notice sendFailure error={turn.error} />}
       <Notice error={stop.error} />
     </div>
   )
@@ -208,6 +212,7 @@ function botSubmission(
     expectedModelId,
     expectedQuestionId,
     workspace: account.workspace.id,
+    quote: draft.quote,
     text: formatReplyPayload(draft.text.trim(), undefined, attachments),
     ...rest,
   }
@@ -224,12 +229,14 @@ type BotChatProps = {
 }
 
 function BotComposerDock({
+  quote,
   notice,
   error,
   automationStarted,
   unavailable,
   t,
 }: {
+  quote: Parameters<typeof BotQuoteDock>[0]
   notice?: React.ReactNode
   error: unknown
   automationStarted: boolean
@@ -238,6 +245,13 @@ function BotComposerDock({
 }) {
   return (
     <>
+      <BotQuoteDock
+        botId={quote.botId}
+        enabled={quote.enabled}
+        local={quote.local}
+        quote={quote.quote}
+        edit={quote.edit}
+      />
       {unavailable && (
         <p role="alert" className="mb-2 text-sm text-muted-foreground">
           {t('This bot cannot send messages right now.')}
@@ -315,6 +329,13 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             attachmentScope={!local ? { kind: 'bot', id: bot.id } : undefined}
             dock={
               <BotComposerDock
+                quote={{
+                  botId: bot.id,
+                  enabled: canSend && !working && !history.error && history.isFetchedAfterMount && !local,
+                  local,
+                  quote: pending ? undefined : draft.quote,
+                  edit,
+                }}
                 unavailable={online && ready && !chat.enabled && !history.error}
                 notice={online && menu.notice}
                 error={automation.error}
@@ -323,7 +344,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
               />
             }
             allowImages={!local}
-            placeholder={botPlaceholder(t, local, empty, bot.name)}
+            placeholder={botPlaceholder(t, local, empty, name)}
             examples={empty ? examples.map(([l, i, p]) => [t(l), i, t(p)] as const) : undefined}
             welcome={empty}
             bots={local ? undefined : bots}
@@ -338,7 +359,8 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             disabled={awaitingAcceptance || (!working && !!history.error)}
             controlsDisabled={controlsDisabled}
             sendDisabled={
-              !canSend || (local && !!(draft.image || draft.mentions?.length || draft.attachments?.length))
+              !canSend ||
+              (local && !!(draft.quote || draft.image || draft.mentions?.length || draft.attachments?.length))
             }
             draft={awaitingAcceptance ? { text: '' } : draft}
             retryError={retryInput && !lostConnection(turn.error) ? turn.error : undefined}

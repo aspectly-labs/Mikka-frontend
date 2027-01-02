@@ -28,7 +28,7 @@ export function createWave2FixtureState(opts: {
   teamWorkspace: { id: string; name: string; kind: string }
   coordinatorBot: { id: string; name: string; factoryName?: string | null; coordinator: true }
   extraBot?: { id: string; name: string; environmentId?: string | null; visibility?: 'shared' | 'private' }
-  environment?: { id: string; name: string; repositoryKeys: string[] }
+  environment?: { id: string; name: string; repositoryKeys: string[]; configuredRepositoryKeys?: string[] }
   getCurrentWorkspace: () => { id: string; name: string; kind: string }
   linearEnabled?: boolean
 }) {

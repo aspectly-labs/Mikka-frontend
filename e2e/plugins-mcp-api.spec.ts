@@ -712,13 +712,28 @@ test('Skills catalog only searches on the Skills tab with an empty or complete q
     if (url.pathname.endsWith('/skills/search')) searches.push(url.searchParams.get('q'))
   })
   await page.goto('/settings?section=skills-mcp')
+  const addMcp = page.getByRole('button', { name: 'Add MCP' })
+  await expect(addMcp).toHaveCount(1)
+
+  // Non-matching search shows Clear search without duplicating Add MCP
+  const searchBar = page.getByLabel('Search skills and MCP')
+  await searchBar.fill('no-such-mcp-server')
+  await expect(page.getByText('No MCP servers')).toBeVisible()
+  await expect(addMcp).toHaveCount(1)
+  await page.getByRole('button', { name: 'Clear search' }).click()
+  await expect(searchBar).toHaveValue('')
+  await expect(page.getByText('Sentry Issues · Workspace')).toBeVisible()
+
   const skills = page.getByRole('tab', { name: 'Skills 1' })
   await expect(skills).toBeVisible()
   await page.getByRole('tab', { name: 'MCP Registry' }).click()
+  await expect(addMcp).toHaveCount(1)
   await expect(page.getByText('modelcontextprotocol/github')).toBeVisible()
   expect(searches).toEqual([])
 
   await skills.click()
+  await expect(addMcp).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Create skill' })).toHaveCount(1)
   await expect(page.getByText('React Perf Review')).toBeVisible()
   expect(searches).toEqual([''])
   const search = page.getByLabel('Search skills catalog')
@@ -728,6 +743,34 @@ test('Skills catalog only searches on the Skills tab with an empty or complete q
   await search.fill(' Re ')
   await expect(page.getByText('React Perf Review')).toBeVisible()
   expect(searches).toEqual(['', 'Re'])
+})
+
+test('Empty MCP servers state renders a single top-bar Add MCP button without duplicate empty-card CTA', async ({
+  page,
+}) => {
+  await mockPluginsWorkspace(page)
+  await page.route('**/mikka/api/integrations/mcp', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { servers: [], count: 0 } })
+      : route.fallback(),
+  )
+  await page.route('**/mikka/api/workspaces/*/mcp-servers', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          json: {
+            workspaceId: '00000000-0000-4000-8000-000000000006',
+            workspaceKind: 'team',
+            canAdd: true,
+            servers: [],
+            count: 0,
+          },
+        })
+      : route.fallback(),
+  )
+  await page.goto('/settings?section=skills-mcp')
+  await expect(page.getByText('No MCP servers')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add MCP' })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0)
 })
 
 test('MCP 3 ownership groups, STDIO/Remote auth merge + Detail Drawer + Device check + MCP Registry install work', async ({
