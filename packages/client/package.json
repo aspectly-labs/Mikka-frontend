@@ -13,6 +13,6 @@
     "@mikka/i18n": "workspace:*"
   },
   "devDependencies": {
-    "ai": "7.1.22"
+    "ai": "7.1.23"
   }
 }
