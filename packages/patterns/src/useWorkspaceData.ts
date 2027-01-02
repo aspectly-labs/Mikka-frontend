@@ -62,16 +62,20 @@ export function useWorkspaceTarget(
   }
 }
 
+export function environmentsQuery(scope: string, workspace: string) {
+  return {
+    queryKey: [scope, 'environments'] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => api.environments(workspace, signal),
+  }
+}
+
 export function useWorkspaceData(scope: string, account: Account, active: string) {
   const workspace = account.workspace.id
   const bots = useQuery({
     queryKey: [scope, 'bots'],
     queryFn: ({ signal }) => api.bots(workspace, signal),
   })
-  const environments = useQuery({
-    queryKey: [scope, 'environments'],
-    queryFn: ({ signal }) => api.environments(workspace, signal),
-  })
+  const environments = useQuery(environmentsQuery(scope, workspace))
   const list = useMemo(() => (bots.error ? [] : (bots.data ?? [])), [bots.error, bots.data])
   const factories = useMemo(() => factoryList(list, account.workspace.name), [list, account.workspace.name])
   const envs = environments.error ? [] : (environments.data?.environments ?? [])

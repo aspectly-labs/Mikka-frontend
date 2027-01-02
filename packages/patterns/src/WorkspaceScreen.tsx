@@ -1,17 +1,18 @@
 import { useTranslation } from 'react-i18next'
 import { Button } from '@mikka/ui'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useCallback, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import type { BlueprintThreadReturn } from './BlueprintLayout'
 import type { Account } from '@mikka/client'
 import { LOADING_FALLBACK } from './AuthControls'
+import type { Draft } from './Composer'
 import { Notice, type PersonalPreferencesController } from './controls'
-import { EnvironmentList } from './EnvironmentList'
 import type { ScheduleActions, TabState, WorkspaceController } from './useWorkspaceController'
-import type { Drafts } from './workspaceDrafts'
+import { useDraft } from './workspaceDrafts'
 import { LinkedThread } from './WorkspaceLink'
 import { WorkspaceConversation } from './WorkspaceHeader'
 
+const EnvironmentList = lazy(() => import('./EnvironmentList').then((m) => ({ default: m.EnvironmentList })))
 const NewThread = lazy(() => import('./NewThread').then((m) => ({ default: m.NewThread })))
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
 const Inbox = lazy(() => import('./Inbox'))
@@ -22,7 +23,6 @@ const FactoryBlueprintView = lazy(() => import('./FactoryBlueprintView'))
 type ShellWorkspaceProps = {
   scope: string
   account: Account
-  drafts: Drafts
   ctrl: WorkspaceController
 }
 
@@ -32,7 +32,7 @@ function WorkspaceSettings({
   ctrl,
   preferences,
   tabState,
-}: Omit<ShellWorkspaceProps, 'drafts'> & {
+}: ShellWorkspaceProps & {
   preferences: PersonalPreferencesController
   tabState: TabState
 }) {
@@ -60,22 +60,46 @@ function WorkspaceSettings({
   )
 }
 
-function WorkspaceEnvironments({
-  scope,
-  account,
-  ctrl,
-}: Pick<ShellWorkspaceProps, 'scope' | 'account' | 'ctrl'>) {
+function WorkspaceEnvironments({ scope, account, ctrl }: ShellWorkspaceProps) {
   return (
     <div className="capy-scroll h-full">
       <div className="mx-auto max-w-3xl px-6">
-        <EnvironmentList
-          environments={ctrl.envs}
-          create={() => ctrl.setModal('environment')}
-          scope={scope}
-          workspaceId={account.workspace.id}
-        />
+        <Suspense fallback={LOADING_FALLBACK}>
+          <EnvironmentList
+            environments={ctrl.envs}
+            create={() => ctrl.setModal('environment')}
+            scope={scope}
+            workspaceId={account.workspace.id}
+          />
+        </Suspense>
       </div>
     </div>
+  )
+}
+
+function WorkspaceNewThread({ scope, account, ctrl }: ShellWorkspaceProps) {
+  const draftKey = ctrl.chatKey
+  const draft = useDraft(ctrl.draftStore, draftKey)
+  const update = useCallback(
+    (patch: Partial<Draft>, completedId?: string) => ctrl.draftStore.update(draftKey, patch, completedId),
+    [ctrl.draftStore, draftKey],
+  )
+  return (
+    <Suspense fallback={LOADING_FALLBACK}>
+      <NewThread
+        key={ctrl.active}
+        account={account}
+        scope={scope}
+        environments={ctrl.envs}
+        activeFactory={ctrl.activeFactoryBot}
+        openSettings={ctrl.openSettingsSection}
+        draftKey={ctrl.active}
+        selectFactory={ctrl.changeDraftFactory}
+        factories={ctrl.factories}
+        createFactory={() => ctrl.setModal('bot')}
+        editor={{ draft, update, open: ctrl.select }}
+      />
+    </Suspense>
   )
 }
 
@@ -86,17 +110,11 @@ type WorkspaceScreenProps = ShellWorkspaceProps & {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-  const { scope, account, drafts, ctrl } = props
+  const { scope, account, ctrl } = props
   const page = useWorkspacePage(props)
   return (
     <>
-      <WorkspaceConversation
-        scope={scope}
-        account={account}
-        drafts={drafts}
-        ctrl={ctrl}
-        visible={page === null}
-      />
+      <WorkspaceConversation scope={scope} account={account} ctrl={ctrl} visible={page === null} />
       {page}
     </>
   )
@@ -141,34 +159,13 @@ function useWorkspacePage({
         tabState={tabState}
       />
     )
-  const editor = {
-    draft: ctrl.draft,
-    update: ctrl.edit(ctrl.chatKey),
-    open: ctrl.select,
-  }
   if (
     ctrl.factoryResolving &&
     (['factory', 'inbox', 'tasks', 'automations', 'new'].includes(active) || active.startsWith('new:'))
   )
     return LOADING_FALLBACK
   if (active === 'new' || active.startsWith('new:'))
-    return (
-      <Suspense fallback={LOADING_FALLBACK}>
-        <NewThread
-          key={active}
-          account={account}
-          scope={scope}
-          environments={ctrl.envs}
-          activeFactory={ctrl.activeFactoryBot}
-          openSettings={ctrl.openSettingsSection}
-          draftKey={active}
-          selectFactory={ctrl.changeDraftFactory}
-          factories={ctrl.factories}
-          createFactory={() => ctrl.setModal('bot')}
-          editor={editor}
-        />
-      </Suspense>
-    )
+    return <WorkspaceNewThread scope={scope} account={account} ctrl={ctrl} />
   if (active === 'tasks' || active === 'automations')
     return (
       <Suspense fallback={LOADING_FALLBACK}>

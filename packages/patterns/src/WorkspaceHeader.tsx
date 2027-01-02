@@ -1,48 +1,97 @@
 import { useTranslation } from 'react-i18next'
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, type ReactNode } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { serverLink, type Account, type Bot, type Connection, type Detail } from '@mikka/client'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
 import { Button, Input, Modal } from '@mikka/ui'
 import { RefreshCw } from 'lucide-react'
-import { CommandPalette } from './CommandPalette'
+import type { Draft } from './Composer'
 import { ConversationPanes } from './ConversationPanes'
-import { CreateResource, Notice, type PersonalPreferencesController } from './controls'
+import { Notice, type PersonalPreferencesController } from './controls'
+import { resolveTabLabels } from './desktopMenuCommands'
 import { ThreadScreen } from './ThreadScreen'
-import { SEED_DRAFT, type TabState, type WorkspaceController } from './useWorkspaceController'
-import type { Drafts } from './workspaceDrafts'
+import type { TabState, WorkspaceController } from './useWorkspaceController'
+import { useDraft, useDraftTabTitlesKey, type DraftStore } from './workspaceDrafts'
 import { SidebarToggle } from './SidebarHeader'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { isWorkAreaAccessDenied } from './workAreaModel'
 
 const RenameFactory = lazy(() => import('./RenameFactory'))
+const CommandPalette = lazy(() => import('./CommandPalette').then((m) => ({ default: m.CommandPalette })))
+const CreateResource = lazy(() => import('./CreateResource'))
+const CreateWorkspaceModal = lazy(() => import('./CreateWorkspaceModal'))
+
+function useWorkspaceTabLabels(scope: string, ctrl: WorkspaceController) {
+  useDraftTabTitlesKey(ctrl.draftStore, ctrl.tabs)
+  return resolveTabLabels(
+    ctrl.tabs,
+    ctrl.draftStore.getAll(),
+    ctrl.homeFactory,
+    ctrl.factories,
+    scope,
+    ctrl.client,
+  )
+}
+
+function BoundThreadScreen({
+  draftKey,
+  draftStore,
+  scope,
+  account,
+  bot,
+  bots,
+  threadId,
+}: {
+  draftKey: string
+  draftStore: DraftStore
+  scope: string
+  account: Account
+  bot?: Bot
+  bots: Bot[]
+  threadId?: string
+}) {
+  const draft = useDraft(draftStore, draftKey)
+  const update = useCallback(
+    (patch: Partial<Draft>, completedId?: string) => draftStore.update(draftKey, patch, completedId),
+    [draftStore, draftKey],
+  )
+  return (
+    <ThreadScreen
+      scope={scope}
+      account={account}
+      bot={bot}
+      bots={bots}
+      threadId={threadId}
+      draft={draft}
+      update={update}
+    />
+  )
+}
 
 export function WorkspaceConversation({
   visible,
   scope,
   account,
-  drafts,
   ctrl,
 }: {
   visible: boolean
   scope: string
   account: Account
-  drafts: Drafts
   ctrl: WorkspaceController
 }) {
   const { t } = useTranslation('shell')
   function conversation(key: string) {
     return (
-      <ThreadScreen
+      <BoundThreadScreen
         key={key}
+        draftKey={key}
+        draftStore={ctrl.draftStore}
         scope={scope}
         account={account}
         bot={key === ctrl.chatKey ? ctrl.bot : undefined}
         bots={ctrl.list}
         threadId={key.startsWith('thread:') ? key.slice(7) : undefined}
-        draft={drafts[key] ?? SEED_DRAFT}
-        update={ctrl.edit(key)}
       />
     )
   }
@@ -114,6 +163,20 @@ export function LiveUpdateNotice({ scope, connection }: { scope: string; connect
   )
 }
 
+function WorkspaceHeaderTabs({ scope, ctrl }: { scope: string; ctrl: WorkspaceController }) {
+  const labels = useWorkspaceTabLabels(scope, ctrl)
+  return (
+    <WorkspaceTabBar
+      active={ctrl.active}
+      replace={ctrl.replace}
+      recent={ctrl.recent}
+      select={(view) => void ctrl.selectTab(view)}
+      labels={labels}
+      factories={ctrl.factories}
+    />
+  )
+}
+
 export function WorkspaceHeader({
   scope,
   ctrl,
@@ -123,19 +186,11 @@ export function WorkspaceHeader({
   ctrl: WorkspaceController
   trailing?: ReactNode
 }) {
-  const { active, recent, replace } = ctrl
   return (
     <>
       <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center gap-1.5 px-2">
         {(ctrl.narrow || !ctrl.sidebar) && <SidebarToggle ctrl={ctrl} />}
-        <WorkspaceTabBar
-          active={active}
-          replace={replace}
-          recent={recent}
-          select={(view) => void ctrl.selectTab(view)}
-          labels={ctrl.tabLabels}
-          factories={ctrl.factories}
-        />
+        <WorkspaceHeaderTabs scope={scope} ctrl={ctrl} />
         {trailing}
       </header>
       {ctrl.workAreas.confirmation}
@@ -166,6 +221,7 @@ function WorkspacePaletteModal({
   preferences: PersonalPreferencesController
   ctrl: WorkspaceController
 }) {
+  const tabLabels = useWorkspaceTabLabels(scope, ctrl)
   const threadDetail = ctrl.threadId
     ? ctrl.client.getQueryData<Detail>([scope, 'thread', ctrl.threadId])
     : undefined
@@ -186,7 +242,7 @@ function WorkspacePaletteModal({
       workspace={ctrl.workspace}
       scope={scope}
       bots={ctrl.factories}
-      tabs={ctrl.tabLabels}
+      tabs={tabLabels}
       shortcuts={ctrl.shortcuts}
       dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
       diffView={preferences.diffView}
@@ -231,7 +287,9 @@ export function WorkspaceModals({ account, scope, preferences, tabState, ctrl, n
         </Suspense>
       )}
       {ctrl.modal === 'palette' && !ctrl.factoryResolving && (
-        <WorkspacePaletteModal scope={scope} preferences={preferences} ctrl={ctrl} />
+        <Suspense fallback={null}>
+          <WorkspacePaletteModal scope={scope} preferences={preferences} ctrl={ctrl} />
+        </Suspense>
       )}
       {ctrl.modal === 'nav' && (
         <Modal closeLabel={t('Close')} title={t('Workspace navigation')} side="left" close={ctrl.close}>
@@ -250,56 +308,33 @@ export function WorkspaceModals({ account, scope, preferences, tabState, ctrl, n
         </Suspense>
       )}
       {ctrl.modal === 'workspace' && (
-        <Modal closeLabel={t('Close')} title={t('Create workspace')} close={ctrl.close}>
-          <form
-            className="grid gap-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              const name = String(new FormData(event.currentTarget).get('name')).trim()
-              if (name && !ctrl.session.isPending) ctrl.session.mutate({ name, key: ctrl.workspaceIntentKey })
-            }}
-          >
-            <label className="grid gap-2">
-              {t('Workspace name')}
-              <Input
-                name="name"
-                required
-                maxLength={120}
-                disabled={ctrl.session.isPending}
-                onChange={() => {
-                  ctrl.setWorkspaceIntentKey(crypto.randomUUID())
-                  ctrl.session.reset()
-                }}
-              />
-            </label>
-            <Notice error={ctrl.session.error} />
-            <Button variant="primary" type="submit" disabled={ctrl.session.isPending}>
-              {t('Create')}
-            </Button>
-          </form>
-        </Modal>
+        <Suspense fallback={null}>
+          <CreateWorkspaceModal session={ctrl.session} close={ctrl.close} />
+        </Suspense>
       )}
       {(ctrl.modal === 'environment' || ctrl.modal === 'bot') && (
-        <CreateResource
-          key={scope + ':' + ctrl.modal}
-          kind={ctrl.modal}
-          workspace={ctrl.workspace}
-          environments={ctrl.environments}
-          close={ctrl.close}
-          created={(created) => {
-            if (created) {
-              ctrl.client.setQueryData<Bot[]>([scope, 'bots'], (prev) =>
-                prev ? (prev.some((b) => b.id === created.id) ? prev : [...prev, created]) : [created],
-              )
-            }
-            void ctrl.client.invalidateQueries({ queryKey: [scope, 'bots'] })
-            void ctrl.client.invalidateQueries({ queryKey: [scope, 'environments'] })
-          }}
-          done={(created) => {
-            if (created) ctrl.selectFactory(created.id)
-            else ctrl.close()
-          }}
-        />
+        <Suspense fallback={null}>
+          <CreateResource
+            key={scope + ':' + ctrl.modal}
+            kind={ctrl.modal}
+            scope={scope}
+            workspace={ctrl.workspace}
+            close={ctrl.close}
+            created={(created) => {
+              if (created) {
+                ctrl.client.setQueryData<Bot[]>([scope, 'bots'], (prev) =>
+                  prev ? (prev.some((b) => b.id === created.id) ? prev : [...prev, created]) : [created],
+                )
+              }
+              void ctrl.client.invalidateQueries({ queryKey: [scope, 'bots'] })
+              void ctrl.client.invalidateQueries({ queryKey: [scope, 'environments'] })
+            }}
+            done={(created) => {
+              if (created) ctrl.selectFactory(created.id)
+              else ctrl.close()
+            }}
+          />
+        </Suspense>
       )}
     </>
   )

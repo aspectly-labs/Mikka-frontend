@@ -8,7 +8,7 @@ import { assertWorkspaceSwitch, type Drafts, WorkspaceSwitch } from './workspace
 
 export function useWorkspaceSession(
   client: QueryClient,
-  drafts: Drafts,
+  getDrafts: () => Drafts,
   {
     close,
     stayOnPage,
@@ -34,7 +34,7 @@ export function useWorkspaceSession(
   }
   return useMutation({
     mutationFn: async (target?: { id: string; accountId?: string } | { name: string; key: string }) => {
-      if (target) assertWorkspaceSwitch(drafts)
+      if (target) assertWorkspaceSwitch(getDrafts())
       if (target && 'name' in target) await api.createWorkspace(target.name, target.key)
       else if (target)
         await api.switchWorkspace(
