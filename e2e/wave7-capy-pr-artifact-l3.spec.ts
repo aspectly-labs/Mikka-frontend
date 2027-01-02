@@ -430,6 +430,25 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
     if (path.endsWith('/integrations/github/repositories/pulls/detail') && method === 'GET') {
       return route.fulfill({ json: pullDetail })
     }
+    if (path.endsWith('/integrations/github/repositories/pulls/files') && method === 'GET') {
+      expect(url.searchParams.get('repo')).toBe(PR_REPO)
+      expect(url.searchParams.get('number')).toBe(String(PR_NUMBER))
+      return route.fulfill({
+        json: {
+          repository: PR_REPO,
+          number: PR_NUMBER,
+          url: PR_URL,
+          base: { ref: pullDetail.base, sha: 'b'.repeat(40) },
+          head: { ref: pullDetail.head, sha: pullDetail.headSha },
+          changes: {
+            ...CHECKPOINT_CHANGES.changes,
+            files: CHECKPOINT_CHANGES.changes.files.map((file) => ({ ...file, path: 'src/published.tsx' })),
+          },
+          moreFiles: true,
+          patchUnavailable: 0,
+        },
+      })
+    }
     if (path.endsWith('/integrations/github/repositories/pulls/lifecycle') && method === 'POST') {
       const body = request.postDataJSON() as { action: string }
       recordRest(body)
@@ -990,7 +1009,7 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
 test('Wave 7 Test 2: PR Detail & Review L3 Drawer (Overview, Checks, Lifecycle, Inline Thread Reply/Resolve, Review, Diff & 2-Step Merge)', async ({
   page,
 }) => {
-  const errors = attachErrorTracking(page, { allowHttpStatuses: [409] })
+  const errors = attachErrorTracking(page, { allowHttpStatuses: [409, 503] })
   const { mutations } = await mockWave7Workspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
@@ -1035,6 +1054,17 @@ test('Wave 7 Test 2: PR Detail & Review L3 Drawer (Overview, Checks, Lifecycle, 
   await expect(drawer.locator('[data-slot="pull-review-threads"]')).toContainText('当前没有未解决的行内讨论')
 
   await drawer.getByLabel('添加 PR 评论').fill('所有端到端用例已补齐。')
+  await drawer.getByLabel('审查意见').fill('未提交的审查意见')
+  await page.route(
+    '**/integrations/github/repositories/pulls/detail?*',
+    (route) => route.fulfill({ status: 503, json: { error: 'githubUnavailable' } }),
+    { times: 1 },
+  )
+  await drawer.getByRole('button', { name: '刷新 PR 详情' }).click()
+  await drawer.getByRole('alert').getByRole('button', { name: '重试' }).click()
+  await expect(drawer.getByRole('alert')).toHaveCount(0)
+  await expect(drawer.getByLabel('审查意见')).toHaveValue('未提交的审查意见')
+  await expect(drawer.getByLabel('添加 PR 评论')).toHaveValue('所有端到端用例已补齐。')
   await button(page, '发表评论').click()
   await expect(drawer.locator('[data-slot="pull-discussion"]')).toContainText('所有端到端用例已补齐。')
 
@@ -1043,9 +1073,11 @@ test('Wave 7 Test 2: PR Detail & Review L3 Drawer (Overview, Checks, Lifecycle, 
   await button(page, '提交审查').click()
   await expect(drawer.locator('[data-slot="pull-review-decision-pill"]')).toHaveText('审查通过')
 
-  // Switch to Files tab: renders real checkpoint diff inside PR drawer
+  // Files shows the published PR rather than the thread checkpoint
   await prTabs.getByRole('tab', { name: /文件/ }).click()
-  await expect(drawer.locator('[data-slot="pull-diff-section"] [data-slot="diff-viewer"]')).toBeVisible()
+  await expect(drawer.locator('[data-slot="pull-diff-section"] [data-diff-source="pull"]')).toContainText(
+    'src/published.tsx',
+  )
 
   // Return to Overview tab -> Merge with failing checks triggers 2-step force-merge modal -> confirm -> merged!
   await prTabs.getByRole('tab', { name: /总览/ }).click()

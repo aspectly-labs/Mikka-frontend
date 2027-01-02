@@ -53,7 +53,7 @@ export function DiffFileCard({
                   data-slot="diff-file-binary"
                   className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground"
                 >
-                  {t('Binary file')}
+                  {file.patchUnavailable ? t('Diff unavailable') : t('Binary file')}
                 </span>
               )}
             </span>
@@ -119,7 +119,7 @@ export function DiffViewPresentation({
   files: ParsedDiffFile[]
   layout: DiffView
   onLayoutChange?: (next: DiffView) => void
-  source?: 'checkpoint' | 'discussion'
+  source?: 'checkpoint' | 'pull'
   toolbar?: ReactNode
   footer?: ReactNode
   renderFileContent?: (file: ParsedDiffFile, index: number) => ReactNode
